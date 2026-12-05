@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"html/template"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +133,39 @@ func TestFormatTimeAgo(t *testing.T) {
 				t.Errorf("formatTimeAgo() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGenerateSmartFoldersNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	withCleanWhitelist(t)
+	setBrowseDir(t, dir)
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		addToWhitelist(filepath.Join(dir, name))
+	}
+	now := time.Now()
+	edit := func(name string, ago time.Duration) SessionEvent {
+		return SessionEvent{FilePath: filepath.Join(dir, name), ToolName: "Edit", Timestamp: now.Add(-ago)}
+	}
+	prev := globalEventLog
+	globalEventLog = &eventLog{events: []SessionEvent{
+		edit("c.md", 5*time.Minute),
+		edit("a.md", 3*time.Minute),
+		edit("b.md", time.Minute),
+		edit("c.md", 30*time.Second),
+	}}
+	t.Cleanup(func() { globalEventLog = prev })
+
+	folders := generateSmartFolders()
+	if len(folders) != 1 {
+		t.Fatalf("got %d smart folders, want 1", len(folders))
+	}
+	var names []string
+	for _, f := range folders[0].Files {
+		names = append(names, f.Name)
+	}
+	if got, want := strings.Join(names, " "), "c.md b.md a.md"; got != want {
+		t.Errorf("Recent AI Edits order = %q, want %q", got, want)
 	}
 }
 
