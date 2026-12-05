@@ -3129,6 +3129,7 @@ type smartFolderFile struct {
 	ToolName  string
 	TimeAgo   string
 	SessionID string // truncated to 8 chars
+	Modified  time.Time
 }
 
 // coalesce sets dst to alt if alt is non-empty and dst is empty.
@@ -3256,11 +3257,12 @@ func generateSmartFolders() []smartFolder {
 			ToolName:  fi.event.ToolName,
 			TimeAgo:   formatTimeAgo(fi.event.Timestamp),
 			SessionID: truncateSessionID(fi.event.SessionID),
+			Modified:  fi.event.Timestamp,
 		})
 	}
 
 	sort.Slice(recentAI, func(i, j int) bool {
-		return recentAI[i].Name < recentAI[j].Name
+		return recentAI[i].Modified.After(recentAI[j].Modified)
 	})
 
 	if len(recentAI) > 0 {
