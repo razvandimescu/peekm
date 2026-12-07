@@ -392,6 +392,17 @@ func TestCollectMarkdownFiles_CaseInsensitive(t *testing.T) {
 }
 
 // TestCollectMarkdownFiles_SymlinkDirectory tests that symlinked directories are followed
+func TestServerHandlerRefusesCrossOriginFraming(t *testing.T) {
+	rec := httptest.NewRecorder()
+	serverHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := rec.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Errorf("X-Frame-Options = %q, want SAMEORIGIN", got)
+	}
+	if got := rec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+		t.Errorf("Content-Security-Policy = %q, want frame-ancestors 'self'", got)
+	}
+}
+
 func TestCollectMarkdownFiles_SymlinkDirectory(t *testing.T) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
