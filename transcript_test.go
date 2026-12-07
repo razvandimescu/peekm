@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -293,6 +296,45 @@ func TestTruncateString(t *testing.T) {
 	for _, tt := range tests {
 		if got := truncateString(tt.input, tt.maxLen); got != tt.want {
 			t.Errorf("truncateString(%q, %d) = %q, want %q", tt.input, tt.maxLen, got, tt.want)
+		}
+	}
+}
+
+func TestTranscriptRendersRemoteImagesAsLinks(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	withCleanWhitelist(t)
+	setBrowseDir(t, home)
+	const id = "11111111-2222-4333-8444-555555555555"
+	store := filepath.Join(home, ".claude", "projects", "-p")
+	mustMkdir(t, store)
+	mustWrite(t, filepath.Join(store, id+".jsonl"),
+		`{"type":"assistant","sessionId":"`+id+`","uuid":"a1","timestamp":"2026-12-07T10:00:00Z","message":{"role":"assistant","model":"m","content":[`+
+			`{"type":"text","text":"See ![chart](https://example.com/c.png?q=1), [![badge](https://example.com/b.svg)](https://example.com/ci) and ![](//example.com/p.gif)."},`+
+			`{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/x.png"}}]}}`+"\n"+
+			`{"type":"user","sessionId":"`+id+`","uuid":"u1","parentUuid":"a1","timestamp":"2026-12-07T10:00:01Z","message":{"role":"user","content":[`+
+			`{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"![pixel](https://example.com/t.png)"},`+
+			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]}}`+"\n")
+
+	rec := httptest.NewRecorder()
+	serveTranscript(rec, httptest.NewRequest("GET", "/transcript?session="+id, nil))
+	page := rec.Body.String()
+
+	if m := regexp.MustCompile(`<img[^>]*src="(https?:)?//[^"]*"`).FindString(page); m != "" {
+		t.Errorf("transcript loads a remote image: %s", m)
+	}
+	for _, want := range []string{
+		`<a href="https://example.com/c.png?q=1">chart</a>`,
+		`<a href="https://example.com/ci">badge</a>`,
+		`<a href="//example.com/p.gif">//example.com/p.gif</a>`,
+		`<a href="https://example.com/t.png">pixel</a>`,
+		`<img src="data:image/png;base64,iVBORw0KGgo="`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("transcript lacks %s", want)
 		}
 	}
 }

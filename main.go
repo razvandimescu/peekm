@@ -671,7 +671,9 @@ func newMarkdownRenderer() goldmark.Markdown {
 // never become live DOM in the viewer — stray tags corrupt the page and
 // scripts would execute.
 func newSafeMarkdownRenderer() goldmark.Markdown {
-	return buildMarkdownRenderer(false)
+	md := buildMarkdownRenderer(false)
+	imagesAsLinks{}.Extend(md)
+	return md
 }
 
 func buildMarkdownRenderer(allowRawHTML bool) goldmark.Markdown {
