@@ -135,3 +135,29 @@ func TestSteererOwnership(t *testing.T) {
 		t.Fatalf("owned grew to %d, want <= %d", len(s.owned), maxOwnedBranches)
 	}
 }
+
+func TestRunReplyLimitsToReadOnlyTools(t *testing.T) {
+	bin := t.TempDir()
+	argsFile := filepath.Join(bin, "args")
+	mustWrite(t, filepath.Join(bin, "claude"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+argsFile+"'\n"+
+		`echo '{"type":"result","session_id":"s2","result":"ok"}'`+"\n")
+	if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	s := &sessionSteerer{owned: map[string]bool{}}
+	if _, _, err := s.runReply(t.TempDir(), "s1", "hi", false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := "\n" + string(raw)
+	for _, want := range []string{"\n--tools\nRead,Grep,Glob\n", "\n--strict-mcp-config\n"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("claude args missing %q:%s", strings.TrimSpace(want), args)
+		}
+	}
+}
