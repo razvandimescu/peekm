@@ -30,7 +30,7 @@ func upgradeCommands(exe string, goInstalled bool) [][]string {
 		// Before an upgrade, brew refreshes its taps only once a day.
 		return [][]string{{"brew", "update"}, {"brew", "upgrade", "razvandimescu/tap/peekm"}}
 	case strings.Contains(p, "/node_modules/@peekm/") && !strings.Contains(p, "/_npx/"):
-		return [][]string{{"npm", "install", "-g", "@peekm/peekm@latest"}}
+		return [][]string{{"npm", "install", "-g", "--prefer-online", "@peekm/peekm@latest"}}
 	case goInstalled:
 		return [][]string{{"go", "install", "github.com/razvandimescu/peekm@latest"}}
 	}
