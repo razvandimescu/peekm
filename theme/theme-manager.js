@@ -2,7 +2,7 @@
 function setTheme(mode) {
     const html = document.documentElement;
     const body = document.body;
-    localStorage.setItem('theme', mode);
+    try { localStorage.setItem('theme', mode); } catch (e) {}
 
     if (mode === 'auto') {
         // Remove data-theme to let media query handle it
@@ -142,7 +142,8 @@ function initKeyboardNavigation() {
 }
 
 // Initialize theme on page load
-const savedTheme = localStorage.getItem('theme') || 'auto';
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('theme') || 'auto'; } catch (e) {}
 setTheme(savedTheme);
 
 // Initialize keyboard navigation when DOM is ready
