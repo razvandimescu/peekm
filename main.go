@@ -2594,12 +2594,9 @@ func serveFile(w http.ResponseWriter, r *http.Request) {
 	if !isWhitelistedFile(absFilePath) {
 		addSandboxCSP(w)
 		// Serve co-located assets (images, CSS, JS) referenced by markdown files
-		ext := strings.ToLower(filepath.Ext(absFilePath))
-		if _, ok := allowedAssetExts[ext]; ok {
-			if validated, err := validateAndResolvePath(absFilePath); err == nil && isWithinDir(validated, browse) {
-				http.ServeFile(w, r, validated)
-				return
-			}
+		if validated, err := validateAndResolvePath(absFilePath); err == nil && isServableAsset(validated, browse) {
+			http.ServeFile(w, r, validated)
+			return
 		}
 		http.NotFound(w, r)
 		return
@@ -2773,16 +2770,7 @@ func servePreviewContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Co-located assets: allowed extensions within browseDir
-	ext := strings.ToLower(filepath.Ext(validated))
-	if _, ok := allowedAssetExts[ext]; !ok {
-		http.NotFound(w, r)
-		return
-	}
-
-	dir := currentBrowseDir()
-
-	if !isWithinDir(validated, dir) {
+	if !isServableAsset(validated, currentBrowseDir()) {
 		http.NotFound(w, r)
 		return
 	}
