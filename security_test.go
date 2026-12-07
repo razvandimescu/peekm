@@ -391,7 +391,6 @@ func TestCollectMarkdownFiles_CaseInsensitive(t *testing.T) {
 	}
 }
 
-// TestCollectMarkdownFiles_SymlinkDirectory tests that symlinked directories are followed
 func TestServerHandlerRefusesCrossOriginFraming(t *testing.T) {
 	rec := httptest.NewRecorder()
 	serverHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -403,6 +402,7 @@ func TestServerHandlerRefusesCrossOriginFraming(t *testing.T) {
 	}
 }
 
+// TestCollectMarkdownFiles_SymlinkDirectory tests that symlinked directories are followed
 func TestCollectMarkdownFiles_SymlinkDirectory(t *testing.T) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
