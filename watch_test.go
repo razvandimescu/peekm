@@ -188,6 +188,67 @@ func TestPreviewContentIsRevalidated(t *testing.T) {
 	}
 }
 
+// User HTML and SVG run in an opaque origin: framed with a sandbox and served
+// with a sandbox CSP, added beside any policy already set.
+func TestUserContentIsSandboxed(t *testing.T) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("cannot get home directory: %v", err)
+	}
+	browse, err := os.MkdirTemp(homeDir, "peekm_sandbox_test")
+	if err != nil {
+		t.Fatalf("cannot create test dir in home: %v", err)
+	}
+	defer os.RemoveAll(browse)
+
+	page := filepath.Join(browse, "page.html")
+	icon := filepath.Join(browse, "icon.svg")
+	mustWrite(t, page, "<p>page</p>")
+	mustWrite(t, icon, "<svg></svg>")
+	mustWrite(t, filepath.Join(browse, "stray.svg"), "<svg></svg>")
+
+	fileMutex.Lock()
+	oldBrowseDir, oldFiles := browseDir, markdownFiles
+	browseDir, markdownFiles = browse, []string{icon, page}
+	fileMutex.Unlock()
+	oldShares := globalShareStore
+	globalShareStore = newShareStore()
+	t.Cleanup(func() {
+		globalShareStore = oldShares
+		fileMutex.Lock()
+		browseDir, markdownFiles = oldBrowseDir, oldFiles
+		fileMutex.Unlock()
+	})
+	pageShare := globalShareStore.create(page, time.Hour).Token
+	iconShare := globalShareStore.create(icon, time.Hour).Token
+
+	const frameAncestors = "frame-ancestors 'self'"
+	for _, c := range []struct {
+		handler http.HandlerFunc
+		url     string
+	}{
+		{servePreviewContent, "/preview-content/page.html"},
+		{servePreviewContent, "/preview-content/icon.svg"},
+		{servePreviewContent, "/preview-content/stray.svg"},
+		{serveFile, "/view/stray.svg"},
+		{serveSharedFile, "/s/" + pageShare + "/"},
+		{serveSharedFile, "/s/" + pageShare + "/stray.svg"},
+		{serveSharedFile, "/s/" + iconShare},
+	} {
+		rec := httptest.NewRecorder()
+		rec.Header().Add("Content-Security-Policy", frameAncestors)
+		c.handler(rec, httptest.NewRequest(http.MethodGet, "http://localhost"+c.url, nil))
+		csp := rec.Header().Values("Content-Security-Policy")
+		if rec.Code != http.StatusOK || !slices.Contains(csp, "sandbox allow-scripts allow-popups") || !slices.Contains(csp, frameAncestors) {
+			t.Errorf("GET %s: status %d, Content-Security-Policy %q", c.url, rec.Code, csp)
+		}
+	}
+
+	if iframe := string(renderPreviewContent(page, "page.html", ".html")); !strings.Contains(iframe, `sandbox="allow-scripts allow-popups"`) {
+		t.Errorf("preview iframe is not sandboxed: %s", iframe)
+	}
+}
+
 // The default file at / renders like /view/: an HTML page as a preview, not as markdown.
 func TestDefaultHTMLFileRendersAsPreview(t *testing.T) {
 	dir := t.TempDir()
