@@ -777,13 +777,14 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if host == "127.0.0.1" || host == "::1" {
+		local := localIP(r)
+		if (host == "127.0.0.1" || host == "::1") && local.IsLoopback() {
 			next(w, r)
 			return
 		}
 		if ip := net.ParseIP(host); ip != nil {
 			for _, n := range trustedNets {
-				if n.Contains(ip) {
+				if n.Contains(ip) && n.Contains(local) {
 					next(w, r)
 					return
 				}
@@ -791,6 +792,13 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 		}
 		http.Error(w, "Forbidden", http.StatusForbidden)
 	}
+}
+
+func localIP(r *http.Request) net.IP {
+	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
+		return addr.IP
+	}
+	return nil
 }
 
 type gzipResponseWriter struct {
