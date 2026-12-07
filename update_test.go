@@ -61,7 +61,7 @@ func TestServiceBinaryPathSurvivesBrewUpgrade(t *testing.T) {
 
 func TestUpgradeCommands(t *testing.T) {
 	brew := [][]string{{"brew", "update"}, {"brew", "upgrade", "razvandimescu/tap/peekm"}}
-	npm := [][]string{{"npm", "install", "-g", "@peekm/peekm@latest"}}
+	npm := [][]string{{"npm", "install", "-g", "--prefer-online", "@peekm/peekm@latest"}}
 	goInstall := [][]string{{"go", "install", "github.com/razvandimescu/peekm@latest"}}
 	cases := []struct {
 		exe         string
