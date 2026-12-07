@@ -35,7 +35,7 @@ func TestTaskListMarkup(t *testing.T) {
 	for _, want := range []string{
 		`<ul class="contains-task-list">`,
 		`<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox"`,
-		`disabled checked> ship it`,
+		`disabled="" checked=""> ship it`,
 		`<li>plain item</li>`,
 	} {
 		if !strings.Contains(html, want) {
