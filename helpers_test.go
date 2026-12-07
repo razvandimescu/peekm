@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"html"
 	"html/template"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -260,5 +262,17 @@ func TestSidebarTreeRenderedOnce(t *testing.T) {
 				t.Errorf("rendered %d sidebar trees, want 1", n)
 			}
 		})
+	}
+}
+
+func TestTreeHTMLKeepsDirNamesOutOfInlineScript(t *testing.T) {
+	const name = "it's (draft)"
+	root := &fileNode{isDir: true, children: []*fileNode{{name: name, path: "notes/" + name, isDir: true}}}
+	var buf bytes.Buffer
+	generateTreeHTMLRecursive(root, "", true, true, 0, false, &buf)
+	for _, m := range regexp.MustCompile(`on\w+="([^"]*)"`).FindAllStringSubmatch(buf.String(), -1) {
+		if strings.Contains(html.UnescapeString(m[1]), name) {
+			t.Errorf("directory name inside inline script: %s", m[0])
+		}
 	}
 }

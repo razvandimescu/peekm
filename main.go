@@ -3675,10 +3675,9 @@ func generateTreeHTMLRecursive(node *fileNode, prefix string, isLast bool, isRoo
 				buf.WriteString(`<span class="expand-icon">▼</span>`)
 			}
 
-			jsPath := strings.ReplaceAll(template.HTMLEscapeString(node.path), "'", "&#39;")
 			buf.WriteString(fmt.Sprintf(`<span class="dir-name">%s</span></span>`+
-				`<button class="tree-folder-action" onclick="event.stopPropagation();startNewFolder('%s')" title="New Folder">+</button></div>`,
-				template.HTMLEscapeString(node.name), jsPath))
+				`<button class="tree-folder-action" onclick="event.stopPropagation();startNewFolder(this.parentNode.dataset.dirPath)" title="New Folder">+</button></div>`,
+				template.HTMLEscapeString(node.name)))
 
 			// Children container (collapsed by default at depth >= 1)
 			if len(node.children) > 0 {
