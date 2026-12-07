@@ -49,6 +49,7 @@ func TestRenderMarkdownKeepsGitHubFeatures(t *testing.T) {
 		"Press <kbd>Ctrl</kbd>, H<sub>2</sub>O, x<sup>2</sup>, note<sup id=\"ref-1\"><a href=\"#note-1\">1</a></sup>.\n\n" +
 		"</details>\n\n" +
 		"See [setup](docs/setup.md) and [intro](#intro).\n\n" +
+		"![dot](data:image/png;base64,iVBORw0KGgo=)\n\n" +
 		"<ol><li id=\"note-1\">The note.</li></ol>\n"
 	html := renderForTest(t, src)
 	for _, want := range []string{
@@ -69,6 +70,7 @@ func TestRenderMarkdownKeepsGitHubFeatures(t *testing.T) {
 		`<li id="note-1">`,
 		`<a href="docs/setup.md"`,
 		`<a href="#intro"`,
+		`<img src="data:image/png;base64,iVBORw0KGgo=" alt="dot">`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered HTML lacks %q:\n%s", want, html)

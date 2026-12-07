@@ -2685,6 +2685,7 @@ var markdownPolicy = newMarkdownPolicy()
 func newMarkdownPolicy() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	p.AllowElements("kbd")
+	p.AllowDataURIImages()
 	p.AllowAttrs("align").Matching(bluemonday.CellAlign).OnElements("p", "div", "h1", "h2", "h3", "h4", "h5", "h6")
 	p.AllowStyles("text-align").MatchingEnum("left", "center", "right").OnElements("th", "td")
 	p.AllowAttrs("class").Matching(renderedClasses()).OnElements("pre", "span", "ul", "ol", "li", "input")
