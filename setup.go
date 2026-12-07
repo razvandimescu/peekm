@@ -86,9 +86,11 @@ session_id=$(echo "$json" | jq -r '.session_id // empty')
 
 notify() {
     for port in %d 6419 8080 3000; do
-        curl -sf -X POST -H 'Content-Type: application/json' \
+        case $(curl -sf --max-time 0.05 "http://localhost:$port/healthz" 2>/dev/null) in
+        peekm*) curl -sf -X POST -H 'Content-Type: application/json' \
             -d "$1" --max-time 0.05 \
-            "http://localhost:$port/hook/file-modified" >/dev/null 2>&1 && return
+            "http://localhost:$port/hook/file-modified" >/dev/null 2>&1 && return;;
+        esac
     done
     # No peekm running is normal; a non-zero exit shows "hook failed" in Claude Code
     return 0
