@@ -44,7 +44,7 @@ func TestServeTranscriptChangesTab(t *testing.T) {
 	page := get("&view=changes")
 	for _, want := range []string{
 		`aria-current="page">Changes`,
-		`id="` + changeAnchor(filepath.Join(project, "main.go")) + `"`,
+		`<summary id="` + changeAnchor(filepath.Join(project, "main.go")) + `"`,
 		`class="changes-path">main.go<`,
 		`<span class="diff-remove"><span class="diff-ln"></span>- func a() {}</span>`,
 		`<span class="diff-add"><span class="diff-ln">3</span>+ func b() {}</span>`,
