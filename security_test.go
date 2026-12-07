@@ -510,6 +510,73 @@ func TestResolveFilePath_TildeRoundTrip(t *testing.T) {
 	}
 }
 
+// /view/ keeps the whitelist check on the requested path, so a symlinked folder
+// works, but the path must resolve inside $HOME to a type the scan lists.
+func TestServeFile_SymlinkTargets(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+
+	browse := filepath.Join(home, "projects")
+	plans := filepath.Join(home, ".claude", "plans")
+	planCache := filepath.Join(home, ".cache", "peekm", "plans")
+	for _, dir := range []string{filepath.Join(browse, "sub", ".claude"), plans, planCache} {
+		mustMkdir(t, dir)
+	}
+	mustWrite(t, filepath.Join(plans, "plan.md"), "# plan body")
+	mustWrite(t, filepath.Join(planCache, "gone.md"), "# cached plan")
+	mustWrite(t, filepath.Join(outside, "secret.md"), "SECRET outside home")
+	mustWrite(t, filepath.Join(home, "key"), "SECRET key")
+	notes := filepath.Join(browse, "notes.md")
+	for link, target := range map[string]string{
+		filepath.Join(browse, "claude_plans"):                plans,
+		filepath.Join(browse, "sub", ".claude", "CLAUDE.md"): filepath.Join(outside, "secret.md"),
+		notes: filepath.Join(home, "key"),
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files := append(collectMarkdownFiles(browse), notes, filepath.Join(plans, "gone.md"))
+	fileMutex.Lock()
+	oldBrowseDir, oldFiles := browseDir, markdownFiles
+	browseDir, markdownFiles = browse, files
+	fileMutex.Unlock()
+	t.Cleanup(func() {
+		fileWatcher.close()
+		fileMutex.Lock()
+		browseDir, markdownFiles, currentFile = oldBrowseDir, oldFiles, ""
+		fileMutex.Unlock()
+	})
+
+	tests := []struct {
+		name, path, want string
+		code             int
+	}{
+		{"symlinked folder inside HOME", "claude_plans/plan.md", "plan body", http.StatusOK},
+		{"cached plan whose file is gone", "~/.claude/plans/gone.md", "cached plan", http.StatusOK},
+		{"memory file pointing outside HOME", "sub/.claude/CLAUDE.md", "", http.StatusNotFound},
+		{"markdown name pointing at a non-markdown file", "notes.md", "", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			serveFile(rec, httptest.NewRequest(http.MethodGet, "http://localhost/view/"+tt.path, nil))
+			body := rec.Body.String()
+			if rec.Code != tt.code || !strings.Contains(body, tt.want) || strings.Contains(body, "SECRET") {
+				t.Errorf("GET /view/%s: got status %d, want %d with %q and no target secret", tt.path, rec.Code, tt.code, tt.want)
+			}
+		})
+	}
+}
+
 // TestEventsForDir_IncludesPlanFiles ensures plan file events appear even when
 // the browseDir is a different directory (regression: plan files were filtered out).
 func TestEventsForDir_IncludesPlanFiles(t *testing.T) {
