@@ -403,6 +403,15 @@ func readingMinutes(src []byte) int {
 	return 1
 }
 
+func sharedFilePath(absPath string) string {
+	dir := currentBrowseDir()
+	if !isSubpath(absPath, dir) {
+		return filepath.Base(absPath)
+	}
+	rel, _ := filepath.Rel(dir, absPath)
+	return rel
+}
+
 func serveSharedFile(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/s/")
 	parts := strings.SplitN(path, "/", 2)
@@ -515,7 +524,7 @@ func serveSharedMarkdown(w http.ResponseWriter, r *http.Request, entry *shareEnt
 		Token:            token,
 		ExpiresAt:        entry.ExpiresAt.Format(time.RFC3339),
 		FileName:         fileName,
-		FilePath:         entry.FilePath,
+		FilePath:         sharedFilePath(entry.FilePath),
 		TitleHead:        head,
 		TitleTail:        tail,
 		ReadMin:          readingMinutes(content),

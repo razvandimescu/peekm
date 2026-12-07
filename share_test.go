@@ -3,7 +3,10 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestFirstMarkdownH1(t *testing.T) {
@@ -83,6 +86,36 @@ func TestServeLocalVendoredAssetAllowlist(t *testing.T) {
 		serveLocalVendoredAsset(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("%s: status %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
+func TestSharedViewKeepsAbsolutePathPrivate(t *testing.T) {
+	root := t.TempDir()
+	browse := filepath.Join(root, "browse-marker")
+	inside := filepath.Join(browse, "notes", "doc.md")
+	outside := filepath.Join(root, "outside-marker", "plan.md")
+	mustMkdir(t, filepath.Dir(inside))
+	mustMkdir(t, filepath.Dir(outside))
+	mustWrite(t, inside, "# Doc\n")
+	mustWrite(t, outside, "# Plan\n")
+	setBrowseDir(t, browse)
+	prevStore := globalShareStore
+	t.Cleanup(func() { globalShareStore = prevStore })
+	globalShareStore = newShareStore()
+
+	for file, want := range map[string]string{inside: `var filePath = 'notes\/doc.md'`, outside: `var filePath = 'plan.md'`} {
+		token := globalShareStore.create(file, time.Hour).Token
+		rec := httptest.NewRecorder()
+		serveSharedFile(rec, httptest.NewRequest(http.MethodGet, "/s/"+token, nil))
+		body := rec.Body.String()
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: shared view lacks %s", file, want)
+		}
+		for _, dir := range []string{"browse-marker", "outside-marker"} {
+			if strings.Contains(body, dir) {
+				t.Errorf("%s: shared view exposes the parent directory %s", file, dir)
+			}
 		}
 	}
 }
