@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -640,13 +642,50 @@ func TestLocalOnly_HostHeader(t *testing.T) {
 	defer delete(allowedHosts, "peekm.numa")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "http://placeholder/", nil)
+			req := withLocalAddr(httptest.NewRequest(http.MethodGet, "http://placeholder/", nil), "127.0.0.1")
 			req.Host = tt.host
 			req.RemoteAddr = tt.remoteAddr
 			rec := httptest.NewRecorder()
 			handler(rec, req)
 			if rec.Code != tt.wantStatus {
 				t.Errorf("Host=%q RemoteAddr=%q: got status %d, want %d", tt.host, tt.remoteAddr, rec.Code, tt.wantStatus)
+			}
+		})
+	}
+}
+
+func withLocalAddr(r *http.Request, ip string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP(ip), Port: 6419}))
+}
+
+func TestLocalOnly_TrustedNetNeedsLocalAddrInside(t *testing.T) {
+	_, tailnet, _ := net.ParseCIDR("100.64.0.0/10")
+	oldNets := trustedNets
+	trustedNets = []*net.IPNet{tailnet}
+	defer func() { trustedNets = oldNets }()
+	handler := localOnly(func(w http.ResponseWriter, r *http.Request) {})
+
+	tests := []struct {
+		name, remote, local string
+		want                int
+	}{
+		{"tailnet peer on tailnet address", "100.101.1.2:50000", "100.100.1.1", http.StatusOK},
+		{"tailnet-range peer on another interface", "100.101.1.2:50000", "192.168.1.10", http.StatusForbidden},
+		{"loopback client on loopback", "127.0.0.1:50000", "127.0.0.1", http.StatusOK},
+		{"loopback source on another interface", "127.0.0.1:50000", "192.168.1.10", http.StatusForbidden},
+		{"no local address", "100.101.1.2:50000", "", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "http://localhost/", nil)
+			if tt.local != "" {
+				req = withLocalAddr(req, tt.local)
+			}
+			req.RemoteAddr = tt.remote
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			if rec.Code != tt.want {
+				t.Errorf("remote %s local %q: got %d, want %d", tt.remote, tt.local, rec.Code, tt.want)
 			}
 		})
 	}
