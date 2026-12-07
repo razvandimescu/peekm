@@ -64,7 +64,11 @@ func TestServeTranscriptChangesTab(t *testing.T) {
 }
 
 func TestFileRibbonLinksToChanges(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
 	page := filepath.Join(dir, "notes.md")
 	mustWrite(t, page, "# Notes\n")
 	withCleanWhitelist(t)

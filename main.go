@@ -2583,6 +2583,17 @@ func applyMoveState(oldPath, newPath string, isDir bool) {
 	}
 }
 
+// isListableTarget reports whether path, after symlinks, stays inside $HOME
+// and has a type the scan lists. A missing path passes, so a cleaned-up plan
+// still reads from the plan cache.
+func isListableTarget(path string) bool {
+	resolved, err := validateAndResolvePath(path)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	return isCollectableFile(filepath.Base(resolved))
+}
+
 func serveFile(w http.ResponseWriter, r *http.Request) {
 	filePath := filepath.Clean(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/view/"), "/"))
 	absFilePath := resolveFilePath(filePath)
@@ -2598,6 +2609,11 @@ func serveFile(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		http.NotFound(w, r)
+		return
+	}
+
+	if !isListableTarget(absFilePath) {
 		http.NotFound(w, r)
 		return
 	}
