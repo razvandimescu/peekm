@@ -28,7 +28,7 @@ const (
 	// filesystem. `claude -p` output isn't surfaced turn-by-turn, so silent Edits
 	// would be invisible and un-undoable — steering stays read-only until the
 	// transcript view can show and gate writes.
-	replyAllowed   = "Read Grep Glob"
+	replyAllowed   = "Read,Grep,Glob"
 	maxReplyLength = 8000
 	// maxOwnedBranches bounds the set of peekm-owned branch ids. A personal tool
 	// never approaches this; the cap just keeps a long-lived process from growing
@@ -99,7 +99,9 @@ func (s *sessionSteerer) runReply(cwd, resumeID, prompt string, fork bool) (newI
 		"--print",
 		"--output-format", "stream-json",
 		"--verbose",
+		"--tools", replyAllowed,
 		"--allowedTools", replyAllowed,
+		"--strict-mcp-config",
 		"--resume", resumeID,
 	}
 	if fork {
