@@ -2420,12 +2420,12 @@
     </style>
     <script>{{.DiagramViewerJS}}</script>
     <script>{{.DownloadMenuJS}}</script>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js" integrity="sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP" crossorigin="anonymous"></script>
     <script>
         (function() {
             if (typeof mermaid === 'undefined') return;
             const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'default', securityLevel: 'loose' });
+            mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'default', securityLevel: 'strict' });
 
             window.renderMermaid = function() {
                 stashMermaidSources();
