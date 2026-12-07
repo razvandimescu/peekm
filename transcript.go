@@ -15,6 +15,10 @@ import (
 
 	"github.com/razvandimescu/peekm/transcript"
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/util"
 )
 
 // transcriptTemplateData is used for rendering the transcript viewer
@@ -376,6 +380,46 @@ func codeFence(s string) string {
 		n = 3
 	}
 	return strings.Repeat("`", n)
+}
+
+type imagesAsLinks struct{}
+
+func (e imagesAsLinks) Extend(m goldmark.Markdown) {
+	m.Renderer().AddOptions(renderer.WithNodeRenderers(util.Prioritized(e, 100)))
+}
+
+func (imagesAsLinks) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+	reg.Register(ast.KindImage, renderImageAsLink)
+}
+
+func renderImageAsLink(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+	img := node.(*ast.Image)
+	nested := insideLink(img)
+	switch {
+	case entering && !nested:
+		dest := util.URLEscape(img.Destination, true)
+		if html.IsDangerousURL(dest) {
+			dest = nil
+		}
+		_, _ = w.WriteString(`<a href="`)
+		_, _ = w.Write(util.EscapeHTML(dest))
+		_, _ = w.WriteString(`">`)
+	case !entering && !nested:
+		_, _ = w.WriteString("</a>")
+	}
+	if entering && !img.HasChildren() {
+		_, _ = w.Write(util.EscapeHTML(img.Destination))
+	}
+	return ast.WalkContinue, nil
+}
+
+func insideLink(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if p.Kind() == ast.KindLink || p.Kind() == ast.KindImage {
+			return true
+		}
+	}
+	return false
 }
 
 // renderMarkdownToHTML converts markdown text to HTML using goldmark
