@@ -88,6 +88,7 @@
             <code class="session-ribbon-sid">{{truncateSID .SessionData.SessionID}}</code>
             <time class="session-ribbon-when" datetime="{{formatISO .SessionData.Timestamp}}">{{formatTimeAgo .SessionData.Timestamp}}</time>
             <a class="session-ribbon-view" href="/transcript?session={{.SessionData.SessionID}}">View transcript →</a>
+            {{if ne .SessionData.Source "pi"}}<a class="session-ribbon-view" href="/transcript?session={{.SessionData.SessionID}}&amp;view=changes#{{changeAnchor .Subtitle}}">View changes →</a>{{end}}
         </div>
         {{template "session-info-panel" .}}
         {{end}}

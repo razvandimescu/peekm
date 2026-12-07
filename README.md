@@ -39,6 +39,7 @@ Binaries for macOS, Linux and Windows are on the [releases page](https://github.
 **Read and review:**
 
 - **Transcripts** show the full conversation of a session, with tool calls, line diffs and thinking blocks. They refresh while the session runs.
+- The **Changes** tab of a Claude Code transcript shows one diff for each file that the session edited, from the file before the first edit to the file after the last edit. peekm rebuilds the diffs from the session log and the checkpoint backups of Claude Code. Files that only shell commands changed are not shown. **View changes** above a file that a session edited opens the diff of that file.
 - The **timeline** shows the sessions of your projects, grouped by day. Each session shows its duration, files and tools. An active session also shows its last tool call. A filter can hide the sessions without edits.
 - The **recap** lists the sessions, edited files and git commits of one day (yesterday by default). **Save** writes it to `standup-YYYY-MM-DD.md` in the directory that peekm shows.
 - The **memory browser** shows what Claude Code remembers about each project on your machine, from `~/.claude/projects/*/memory/` and each project's `.claude/CLAUDE.md`.
