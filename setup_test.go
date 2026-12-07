@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -108,6 +109,10 @@ func TestHookScriptForwardsLifecycleEvents(t *testing.T) {
 	}
 	bodies := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			io.WriteString(w, "peekm test")
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		bodies <- string(b)
 	}))
@@ -159,5 +164,44 @@ func TestHookScriptForwardsLifecycleEvents(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHookScriptSkipsServersThatAreNotPeekm(t *testing.T) {
+	for _, bin := range []string{"bash", "jq", "curl"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("%s not installed", bin)
+		}
+	}
+	var posts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts.Add(1)
+		}
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	dir := t.TempDir()
+	if _, err := installClaudeHooks(dir, port); err != nil {
+		t.Fatal(err)
+	}
+	realCurl, _ := exec.LookPath("curl")
+	fakeBin := t.TempDir()
+	mustWrite(t, filepath.Join(fakeBin, "curl"), "#!/bin/sh\ncase \"$*\" in *:"+portStr+"/*) exec '"+realCurl+"' \"$@\";; esac\nexit 7\n")
+	if err := os.Chmod(filepath.Join(fakeBin, "curl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("bash", filepath.Join(dir, "peekm-hook.sh"))
+	cmd.Stdin = strings.NewReader(`{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+fakeBin+":"+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("script: err=%v output=%q", err, out)
+	}
+	if n := posts.Load(); n != 0 {
+		t.Errorf("a server that is not peekm received %d hook POSTs", n)
 	}
 }
