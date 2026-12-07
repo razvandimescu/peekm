@@ -111,7 +111,7 @@ func readChangeEvents(r io.Reader) ([]changeEvent, error) {
 			continue
 		}
 		events = append(events, changeEvent{at: parseTime(l.Timestamp), edit: &res})
-		byHash[backupHash(res.FilePath)] = res.FilePath
+		byHash[BackupHash(res.FilePath)] = res.FilePath
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
@@ -133,8 +133,8 @@ func readChangeEvents(r io.Reader) ([]changeEvent, error) {
 // backupNameRe keeps backup names from the transcript inside historyDir.
 var backupNameRe = regexp.MustCompile(`^[0-9a-f]{16}@v[0-9]+$`)
 
-// backupHash is the prefix Claude Code names a file's checkpoint backups by.
-func backupHash(path string) string {
+// BackupHash is the prefix Claude Code names a file's checkpoint backups by.
+func BackupHash(path string) string {
 	sum := sha256.Sum256([]byte(path))
 	return hex.EncodeToString(sum[:])[:16]
 }
@@ -196,7 +196,7 @@ func startReplay(e *claudeEditResult, readBackup func(string) (string, bool)) *r
 		s.Before = *e.OriginalFile
 	default:
 		var ok bool
-		if s.Before, ok = readBackup(backupHash(e.FilePath) + "@v1"); !ok {
+		if s.Before, ok = readBackup(BackupHash(e.FilePath) + "@v1"); !ok {
 			s.Partial = true
 		}
 	}

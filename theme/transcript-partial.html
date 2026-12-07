@@ -42,7 +42,7 @@
         {{if .Files}}
         <p class="changes-summary">{{len .Files}} file{{if ne (len .Files) 1}}s{{end}} changed &middot; <span class="changes-added">+{{.Added}}</span> <span class="changes-removed">&minus;{{.Removed}}</span></p>
         {{range .Files}}
-        <details class="changes-file"{{if .Open}} open{{end}}>
+        <details class="changes-file" id="{{changeAnchor .FullPath}}"{{if .Open}} open{{end}}>
             <summary title="{{.FullPath}}">
                 <span class="changes-path">{{.Path}}</span>
                 {{if .Created}}<span class="changes-badge">New</span>{{end}}

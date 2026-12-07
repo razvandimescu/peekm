@@ -51,7 +51,7 @@ func (f *changesFixture) write(path, kind, content string) {
 }
 
 func (f *changesFixture) backup(path string, version int, content string) string {
-	name := fmt.Sprintf("%s@v%d", backupHash(path), version)
+	name := fmt.Sprintf("%s@v%d", BackupHash(path), version)
 	if err := os.WriteFile(filepath.Join(f.history, name), []byte(content), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestClaudeChangesIgnoresUnsafeBackupNames(t *testing.T) {
 	f.edit("/p/a.go", "a", "b", ptr("a\n"))
 	f.add(map[string]any{"type": "file-history-snapshot", "snapshot": map[string]any{
 		"trackedFileBackups": map[string]any{"a.go": map[string]any{
-			"backupFileName": backupHash("/p/a.go") + "@v2/../../outside", "backupTime": f.tick(),
+			"backupFileName": BackupHash("/p/a.go") + "@v2/../../outside", "backupTime": f.tick(),
 		}},
 	}})
 	if c := f.changes()["/p/a.go"]; c.After != "b\n" {

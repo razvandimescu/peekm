@@ -54,6 +54,10 @@ func buildChangesView(transcriptPath, sessionID string) (*changesView, error) {
 	return v, nil
 }
 
+func changeAnchor(path string) string {
+	return "change-" + transcript.BackupHash(path)
+}
+
 // displayPath shortens p relative to the browse dir, else to ~.
 func displayPath(p string) string {
 	if dir := currentBrowseDir(); isSubpath(p, dir) {

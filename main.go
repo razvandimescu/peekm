@@ -1082,6 +1082,7 @@ func templateFuncMap() template.FuncMap {
 		"pathEscape":    pathEscapeSegments,
 		"toolIcon":      toolIcon,
 		"truncateSID":   truncateSessionID,
+		"changeAnchor":  changeAnchor,
 		"formatTime": func(ts string) string {
 			if t, ok := parseTimestamp(ts); ok {
 				return t.Local().Format("15:04")

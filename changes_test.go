@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestServeTranscriptChangesTab(t *testing.T) {
@@ -43,6 +44,7 @@ func TestServeTranscriptChangesTab(t *testing.T) {
 	page := get("&view=changes")
 	for _, want := range []string{
 		`aria-current="page">Changes`,
+		`id="` + changeAnchor(filepath.Join(project, "main.go")) + `"`,
 		`class="changes-path">main.go<`,
 		`<span class="diff-remove"><span class="diff-ln"></span>- func a() {}</span>`,
 		`<span class="diff-add"><span class="diff-ln">3</span>+ func b() {}</span>`,
@@ -58,5 +60,37 @@ func TestServeTranscriptChangesTab(t *testing.T) {
 	page = get("")
 	if !strings.Contains(page, `aria-current="page">Conversation`) || !strings.Contains(page, `<div class="transcript-conversation">`) {
 		t.Error("default view is not the conversation")
+	}
+}
+
+func TestFileRibbonLinksToChanges(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "notes.md")
+	mustWrite(t, page, "# Notes\n")
+	withCleanWhitelist(t)
+	setBrowseDir(t, dir)
+	addToWhitelist(page)
+	prevStore := globalSessionStore
+	globalSessionStore = newSessionStore()
+	t.Cleanup(func() {
+		globalSessionStore = prevStore
+		fileWatcher.close()
+		fileMutex.Lock()
+		currentFile = ""
+		fileMutex.Unlock()
+	})
+
+	view := func(source string) string {
+		globalSessionStore.register(page, &SessionMetadata{SessionID: "s1", ToolName: "Edit", Source: source, Timestamp: time.Now()})
+		rec := httptest.NewRecorder()
+		serveFile(rec, httptest.NewRequest("GET", "/view/notes.md", nil))
+		return rec.Body.String()
+	}
+
+	if link := `href="/transcript?session=s1&amp;view=changes#` + changeAnchor(page) + `"`; !strings.Contains(view(""), link) {
+		t.Errorf("Claude Code ribbon lacks %s", link)
+	}
+	if strings.Contains(view("pi"), "view=changes") {
+		t.Error("pi ribbon links to a Changes tab pi sessions do not have")
 	}
 }
