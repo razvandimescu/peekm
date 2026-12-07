@@ -289,7 +289,7 @@
     </style>
     <script>{{.DiagramViewerJS}}</script>
     <script>{{.DownloadMenuJS}}</script>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js" integrity="sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP" crossorigin="anonymous"></script>
     <script>
         (function() {
             if (typeof mermaid === 'undefined') return;
@@ -300,7 +300,7 @@
                 // Cache mermaid sources before run() consumes them — DOCX export re-renders
                 // them in light theme to preserve contrast on a white page background.
                 stashMermaidSources();
-                mermaid.initialize({ startOnLoad: false, theme: isDarkMode() ? 'dark' : 'default', securityLevel: 'loose' });
+                mermaid.initialize({ startOnLoad: false, theme: isDarkMode() ? 'dark' : 'default', securityLevel: 'strict' });
                 try { mermaid.run({ querySelector: 'pre.mermaid:not([data-processed="true"]), .mermaid:not([data-processed="true"])' }); }
                 catch (e) { console.warn('[mermaid] render failed', e); }
             });
@@ -396,7 +396,7 @@
                         el.removeAttribute('data-processed');
                         el.textContent = el.dataset.mermaidSource;
                     });
-                    mermaid.initialize({ startOnLoad: false, theme: isDarkMode() ? 'dark' : 'default', securityLevel: 'loose' });
+                    mermaid.initialize({ startOnLoad: false, theme: isDarkMode() ? 'dark' : 'default', securityLevel: 'strict' });
                     try { mermaid.run({ querySelector: 'pre.mermaid:not([data-processed="true"]), .mermaid:not([data-processed="true"])' }); }
                     catch (e) { console.warn('[mermaid] re-render failed', e); }
                 }

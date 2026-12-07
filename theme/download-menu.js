@@ -108,7 +108,7 @@
         // Live SVGs already on the page are unaffected (initialize only changes future renders).
         var pageIsDark = isDarkMode();
         if (typeof mermaid !== 'undefined') {
-            mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' });
+            mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
         }
 
         try {
@@ -140,7 +140,7 @@
         } finally {
             // Restore mermaid theme to match the live page state.
             if (typeof mermaid !== 'undefined') {
-                mermaid.initialize({ startOnLoad: false, theme: pageIsDark ? 'dark' : 'default', securityLevel: 'loose' });
+                mermaid.initialize({ startOnLoad: false, theme: pageIsDark ? 'dark' : 'default', securityLevel: 'strict' });
             }
         }
 
