@@ -30,8 +30,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alecthomas/chroma/v2"
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/fsnotify/fsnotify"
+	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
 	highlighting "github.com/yuin/goldmark-highlighting/v2"
 	"github.com/yuin/goldmark/extension"
@@ -2675,7 +2677,29 @@ func renderMarkdownBytes(content []byte) (template.HTML, error) {
 	if err := newMarkdownRenderer().Convert(preprocessMermaid(content), &buf); err != nil {
 		return "", err
 	}
-	return template.HTML(buf.String()), nil
+	return template.HTML(markdownPolicy.SanitizeReader(&buf).String()), nil
+}
+
+var markdownPolicy = newMarkdownPolicy()
+
+func newMarkdownPolicy() *bluemonday.Policy {
+	p := bluemonday.UGCPolicy()
+	p.AllowElements("kbd")
+	p.AllowAttrs("align").Matching(bluemonday.CellAlign).OnElements("p", "div", "h1", "h2", "h3", "h4", "h5", "h6")
+	p.AllowStyles("text-align").MatchingEnum("left", "center", "right").OnElements("th", "td")
+	p.AllowAttrs("class").Matching(renderedClasses()).OnElements("pre", "span", "ul", "ol", "li", "input")
+	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
+	p.AllowAttrs("data-task").Matching(regexp.MustCompile(`^[0-9a-f]{8}$`)).OnElements("input")
+	p.AllowAttrs("checked", "disabled").OnElements("input")
+	return p
+}
+
+func renderedClasses() *regexp.Regexp {
+	classes := []string{"mermaid", "contains-task-list", "task-list-item", "task-list-item-checkbox"}
+	for _, class := range chroma.StandardTypes {
+		classes = append(classes, regexp.QuoteMeta(class))
+	}
+	return regexp.MustCompile(`^(` + strings.Join(classes, "|") + `)$`)
 }
 
 func renderPreviewContent(absPath, relPath, ext string) template.HTML {
