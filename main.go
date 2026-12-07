@@ -833,6 +833,18 @@ func withGzip(handler http.Handler) http.Handler {
 	})
 }
 
+func withFrameGuard(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Add("Content-Security-Policy", "frame-ancestors 'self'")
+		handler.ServeHTTP(w, r)
+	})
+}
+
+func serverHandler() http.Handler {
+	return withFrameGuard(withGzip(http.DefaultServeMux))
+}
+
 // registerRoutes registers all HTTP routes
 func registerRoutes() {
 	// Local-only routes (owner's browser)
@@ -1465,7 +1477,7 @@ func serveAndWait(ln net.Listener, startURL string) {
 	}
 
 	server := &http.Server{
-		Handler:     withGzip(http.DefaultServeMux),
+		Handler:     serverHandler(),
 		ReadTimeout: 15 * time.Second,
 		// WriteTimeout intentionally omitted for SSE streaming endpoints
 		// SSE connections are long-lived and should not have write timeouts
