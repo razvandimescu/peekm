@@ -742,7 +742,7 @@ func postOnly(next http.HandlerFunc) http.HandlerFunc {
 
 // isTunnelRequest reports whether a request arrived via the public tunnel relay.
 func isTunnelRequest(r *http.Request) bool {
-	return r.Header.Get("X-Tunnel") == "true"
+	return r.Header.Get("X-Tunnel") == "true" || r.Context().Value(tunnelRequestKey{}) != nil
 }
 
 // blockTunnel rejects requests that arrived via the public tunnel relay.
