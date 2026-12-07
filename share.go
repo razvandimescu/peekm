@@ -80,10 +80,10 @@ func newShareStore() *shareStore {
 	}
 }
 
-func generateToken() string {
-	b := make([]byte, 16)
+func randomHex(n int) string {
+	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		log.Fatalf("failed to generate share token: %v", err)
+		log.Fatalf("failed to generate random bytes: %v", err)
 	}
 	return hex.EncodeToString(b)
 }
@@ -112,7 +112,7 @@ func (s *shareStore) create(filePath string, ttl time.Duration) *shareEntry {
 	}
 	resolvedBase, _ := filepath.EvalSymlinks(filepath.Dir(filePath))
 	entry := &shareEntry{
-		Token:           generateToken(),
+		Token:           randomHex(16),
 		FilePath:        filePath,
 		ResolvedBaseDir: resolvedBase,
 		ExpiresAt:       time.Now().Add(ttl),
@@ -151,16 +151,21 @@ func (s *shareStore) removeLocked(token string) {
 	delete(s.entries, token)
 }
 
-func (s *shareStore) startTunnelForToken(token string) {
+func (s *shareStore) startTunnelForToken(token string) error {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, exists := s.tunnels[token]; exists {
-		s.mu.Unlock()
-		return
+		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	sharePort, err := serveTunnelShare(ctx, token)
+	if err != nil {
+		cancel()
+		return err
+	}
 	s.tunnels[token] = cancel
-	s.mu.Unlock()
-	go startTunnel(ctx, token, *port)
+	go startTunnel(ctx, token, sharePort)
+	return nil
 }
 
 func (s *shareStore) fakeTunnelForToken(token string) {
@@ -317,8 +322,10 @@ func handleShareMakePublic(w http.ResponseWriter, r *http.Request) {
 	}
 	if *demoMode {
 		globalShareStore.fakeTunnelForToken(entry.Token)
-	} else {
-		globalShareStore.startTunnelForToken(entry.Token)
+	} else if err := globalShareStore.startTunnelForToken(entry.Token); err != nil {
+		log.Printf("Tunnel listener failed: %v", err)
+		http.Error(w, "could not start tunnel", http.StatusInternalServerError)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(newShareResponse(entry))
