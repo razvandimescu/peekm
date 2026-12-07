@@ -57,6 +57,26 @@ func isWithinDir(path, baseDir string) bool {
 	return isSubpath(resolved, resolvedBase)
 }
 
+// isServableAsset reports whether resolved is an allowed asset type under
+// resolvedBase, reached through no hidden segment (.claude included) and no
+// directory the scan excludes.
+func isServableAsset(resolved, resolvedBase string) bool {
+	if _, ok := allowedAssetExts[strings.ToLower(filepath.Ext(resolved))]; !ok || !isSubpath(resolved, resolvedBase) {
+		return false
+	}
+	rel, err := filepath.Rel(resolvedBase, resolved)
+	if err != nil || strings.HasPrefix(rel, ".") || strings.Contains(rel, string(filepath.Separator)+".") {
+		return false
+	}
+	for dir := filepath.Dir(resolved); isSubpath(dir, resolvedBase); dir = filepath.Dir(dir) {
+		info, err := os.Stat(dir)
+		if err != nil || isExcludedDir(dir, info) {
+			return false
+		}
+	}
+	return true
+}
+
 // shareEntry represents one active share
 type shareEntry struct {
 	Token           string
@@ -527,6 +547,10 @@ func serveSharedMarkdown(w http.ResponseWriter, r *http.Request, entry *shareEnt
 // serveSharedAsset serves a file co-located with a shared HTML file.
 // Security: validates path containment, extension allowlist, and symlink resolution.
 func serveSharedAsset(w http.ResponseWriter, r *http.Request, entry *shareEntry, assetPath string) {
+	if ext := strings.ToLower(filepath.Ext(entry.FilePath)); ext != ".html" && ext != ".htm" {
+		http.NotFound(w, r)
+		return
+	}
 	cleaned := filepath.Clean(assetPath)
 
 	// Reject any traversal attempt
@@ -538,26 +562,13 @@ func serveSharedAsset(w http.ResponseWriter, r *http.Request, entry *shareEntry,
 	// Resolve against the shared file's directory
 	fullPath := filepath.Join(filepath.Dir(entry.FilePath), cleaned)
 
-	// Resolve symlinks, then verify containment against cached base
 	resolved, err := filepath.EvalSymlinks(fullPath)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !isSubpath(resolved, entry.ResolvedBaseDir) {
+	if err != nil || !isServableAsset(resolved, entry.ResolvedBaseDir) {
 		http.NotFound(w, r)
 		return
 	}
 
-	// Check extension allowlist
-	ext := strings.ToLower(filepath.Ext(resolved))
-	contentType, allowed := allowedAssetExts[ext]
-	if !allowed {
-		http.NotFound(w, r)
-		return
-	}
-
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", allowedAssetExts[strings.ToLower(filepath.Ext(resolved))])
 	http.ServeFile(w, r, resolved)
 }
 

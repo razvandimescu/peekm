@@ -722,3 +722,83 @@ func TestHandleOpen(t *testing.T) {
 		t.Errorf("GET: got status %d, want %d", getRec.Code, http.StatusMethodNotAllowed)
 	}
 }
+
+// Asset passthroughs serve only files a scan could reach: no hidden segment
+// (.claude included), no excluded directory, and for shares only beside HTML.
+func TestAssetPassthrough_HiddenAndExcludedDirs(t *testing.T) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("cannot get home directory: %v", err)
+	}
+	browse, err := os.MkdirTemp(homeDir, "peekm_asset_test")
+	if err != nil {
+		t.Fatalf("cannot create test dir in home: %v", err)
+	}
+	defer os.RemoveAll(browse)
+
+	files := map[string]bool{
+		"img.png":                         true,
+		"app.js":                          true,
+		"assets/data.json":                true,
+		"sub/.claude/settings.local.json": false,
+		".secret/creds.json":              false,
+		".hidden.json":                    false,
+		"node_modules/pkg/package.json":   false,
+		"ignored/x.json":                  false,
+	}
+	for rel := range files {
+		mustMkdir(t, filepath.Join(browse, filepath.Dir(rel)))
+		mustWrite(t, filepath.Join(browse, rel), "{}")
+	}
+	mustWrite(t, filepath.Join(browse, ".peekmignore"), "ignored\n")
+	if err := os.Symlink(filepath.Join(browse, ".secret"), filepath.Join(browse, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	files["linked/creds.json"] = false
+	page := filepath.Join(browse, "page.html")
+	doc := filepath.Join(browse, "doc.md")
+	mustWrite(t, page, "<p>page</p>")
+	mustWrite(t, doc, "# doc")
+
+	fileMutex.Lock()
+	oldBrowseDir, oldFiles := browseDir, markdownFiles
+	browseDir, markdownFiles = browse, []string{doc, page}
+	fileMutex.Unlock()
+	oldShares := globalShareStore
+	globalShareStore = newShareStore()
+	t.Cleanup(func() {
+		globalShareStore = oldShares
+		fileMutex.Lock()
+		browseDir, markdownFiles = oldBrowseDir, oldFiles
+		fileMutex.Unlock()
+	})
+	pageShare := globalShareStore.create(page, time.Hour).Token
+	docShare := globalShareStore.create(doc, time.Hour).Token
+
+	get := func(handler http.HandlerFunc, url string) int {
+		rec := httptest.NewRecorder()
+		handler(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		return rec.Code
+	}
+	for rel, servable := range files {
+		want := http.StatusNotFound
+		if servable {
+			want = http.StatusOK
+		}
+		for _, c := range []struct {
+			handler http.HandlerFunc
+			url     string
+		}{
+			{serveFile, "/view/" + rel},
+			{servePreviewContent, "/preview-content/" + rel},
+			{serveSharedFile, "/s/" + pageShare + "/" + rel},
+		} {
+			if got := get(c.handler, "http://localhost"+c.url); got != want {
+				t.Errorf("GET %s: got status %d, want %d", c.url, got, want)
+			}
+		}
+		if got := get(serveSharedFile, "http://localhost/s/"+docShare+"/"+rel); got != http.StatusNotFound {
+			t.Errorf("markdown share asset %s: got status %d, want %d", rel, got, http.StatusNotFound)
+		}
+	}
+}
