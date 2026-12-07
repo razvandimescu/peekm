@@ -53,7 +53,7 @@ Binaries for macOS, Linux and Windows are on the [releases page](https://github.
 **Also included:**
 
 - The **file viewer** shows Markdown, HTML, SVG and TXT files in a sidebar tree, with fuzzy search (Cmd/Ctrl+P), syntax highlighting and Mermaid diagrams. You can edit Markdown files in the browser. A click on a task-list checkbox updates the file. A click on a Mermaid diagram opens it full screen.
-- The **Recent AI Edits** smart folder lists the files that an agent changed in the last 24 hours.
+- The **Recent AI Edits** smart folder lists the files that an agent changed in the last 24 hours, newest first. Plans show their title. **Agent Memory** lists the memory files that agents wrote in that time and starts collapsed.
 - The **Today** page shows your plan for the day from `~/.peekm/days/YYYY-MM-DD.md` and refreshes when an agent edits it. You can carry over the open tasks from your last plan.
 
 ## Usage

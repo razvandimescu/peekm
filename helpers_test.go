@@ -169,6 +169,54 @@ func TestGenerateSmartFoldersNewestFirst(t *testing.T) {
 	}
 }
 
+func TestSmartFoldersSplitMemoryAndNamePlans(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	project := filepath.Join(home, "proj")
+	withCleanWhitelist(t)
+	setBrowseDir(t, project)
+
+	readme := filepath.Join(project, "README.md")
+	plan := filepath.Join(home, ".claude", "plans", "humble-otter.md")
+	memory := filepath.Join(home, ".claude", "projects", "-proj", "memory", "MEMORY.md")
+	mustMkdir(t, filepath.Dir(plan))
+	mustWrite(t, plan, "# Plan: Ship the badges\n")
+	addToWhitelist(readme)
+	addToWhitelist(plan)
+
+	now := time.Now()
+	prev := globalEventLog
+	globalEventLog = &eventLog{events: []SessionEvent{
+		{FilePath: readme, ToolName: "Edit", CWD: project, Timestamp: now.Add(-3 * time.Minute)},
+		{FilePath: plan, ToolName: "Write", CWD: project, Timestamp: now.Add(-2 * time.Minute)},
+		{FilePath: memory, ToolName: "Edit", CWD: project, Timestamp: now.Add(-time.Minute)},
+	}}
+	t.Cleanup(func() { globalEventLog = prev })
+
+	folders := generateSmartFolders()
+	var got []string
+	for _, f := range folders {
+		for _, row := range f.Files {
+			got = append(got, f.Name+": "+row.Badge+" "+row.Name)
+		}
+	}
+	want := []string{"Recent AI Edits: Plan Ship the badges", "Recent AI Edits: Edit README.md", "Agent Memory: Edit MEMORY.md"}
+	if strings.Join(got, " | ") != strings.Join(want, " | ") {
+		t.Errorf("smart folder rows = %q, want %q", got, want)
+	}
+
+	html := generateSmartFolderHTML(folders)
+	for _, s := range []string{
+		`data-folder="recent-ai"><div class="tree-node smart-folder-header" onclick="toggleSmartFolder(this)" data-collapsed="false">`,
+		`data-folder="agent-memory"><div class="tree-node smart-folder-header" onclick="toggleSmartFolder(this)" data-collapsed="true"><span class="expand-icon">▶</span>`,
+		`title="~/.claude/projects/-proj/memory/MEMORY.md">MEMORY.md</a>`,
+	} {
+		if !strings.Contains(html, s) {
+			t.Errorf("smart folder HTML lacks %s", s)
+		}
+	}
+}
+
 func TestFormatTimeRange(t *testing.T) {
 	now := time.Now()
 	t.Run("same label collapses", func(t *testing.T) {
