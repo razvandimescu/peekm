@@ -3118,18 +3118,28 @@ func collectMarkdownFilesWalk(walkDir, homeDir string, visited map[string]bool, 
 
 // Smart folder types for AI-aware sidebar sections
 type smartFolder struct {
-	Name  string
-	ID    string // CSS-safe identifier
-	Files []smartFolderFile
+	Name      string
+	ID        string // CSS-safe identifier
+	Files     []smartFolderFile
+	Collapsed bool
 }
 
 type smartFolderFile struct {
 	RelPath   string
 	Name      string
-	ToolName  string
+	Badge     string
 	TimeAgo   string
 	SessionID string // truncated to 8 chars
 	Modified  time.Time
+}
+
+// planName is a plan's title, else its generated file name.
+func planName(path string) string {
+	name := filepath.Base(path)
+	if content, err := readPlanFile(path); err == nil {
+		coalesce(&name, extractPlanTitle(string(content)))
+	}
+	return name
 }
 
 // coalesce sets dst to alt if alt is non-empty and dst is empty.
@@ -3238,7 +3248,8 @@ func generateSmartFolders() []smartFolder {
 	now := time.Now()
 	fileMap := aggregateFileEvents(events)
 
-	var recentAI []smartFolderFile
+	edits := smartFolder{Name: "Recent AI Edits", ID: "recent-ai"}
+	memory := smartFolder{Name: "Agent Memory", ID: "agent-memory", Collapsed: true}
 
 	for path, fi := range fileMap {
 		if !fi.hasAIEvent || !isWhitelistedFile(path) {
@@ -3249,26 +3260,32 @@ func generateSmartFolders() []smartFolder {
 			continue
 		}
 
-		relPath := tildeRelPath(path, browse)
-
-		recentAI = append(recentAI, smartFolderFile{
-			RelPath:   relPath,
+		row := smartFolderFile{
+			RelPath:   tildeRelPath(path, browse),
 			Name:      filepath.Base(path),
-			ToolName:  fi.event.ToolName,
+			Badge:     fi.event.ToolName,
 			TimeAgo:   formatTimeAgo(fi.event.Timestamp),
 			SessionID: truncateSessionID(fi.event.SessionID),
 			Modified:  fi.event.Timestamp,
-		})
+		}
+		if isPlanFile(path) {
+			row.Name, row.Badge = planName(path), "Plan"
+		}
+		if isMemoryFile(path) {
+			memory.Files = append(memory.Files, row)
+		} else {
+			edits.Files = append(edits.Files, row)
+		}
 	}
 
-	sort.Slice(recentAI, func(i, j int) bool {
-		return recentAI[i].Modified.After(recentAI[j].Modified)
-	})
-
-	if len(recentAI) > 0 {
-		return []smartFolder{{Name: "Recent AI Edits", ID: "recent-ai", Files: recentAI}}
+	var folders []smartFolder
+	for _, f := range []smartFolder{edits, memory} {
+		if len(f.Files) > 0 {
+			slices.SortFunc(f.Files, func(a, b smartFolderFile) int { return b.Modified.Compare(a.Modified) })
+			folders = append(folders, f)
+		}
 	}
-	return nil
+	return folders
 }
 
 func generateSmartFolderHTML(folders []smartFolder) string {
@@ -3278,29 +3295,33 @@ func generateSmartFolderHTML(folders []smartFolder) string {
 	var buf bytes.Buffer
 	buf.WriteString(`<div class="smart-folders">`)
 	for _, folder := range folders {
+		icon, childrenStyle := "▼", ""
+		if folder.Collapsed {
+			icon, childrenStyle = "▶", ` style="display: none"`
+		}
 		buf.WriteString(fmt.Sprintf(`<div class="smart-folder" data-folder="%s">`, folder.ID))
 		buf.WriteString(fmt.Sprintf(
-			`<div class="tree-node smart-folder-header" onclick="toggleSmartFolder(this)" data-collapsed="false">`+
-				`<span class="expand-icon">▼</span>`+
+			`<div class="tree-node smart-folder-header" onclick="toggleSmartFolder(this)" data-collapsed="%t">`+
+				`<span class="expand-icon">%s</span>`+
 				`<span class="smart-folder-name">%s</span>`+
 				`<span class="smart-folder-count">%d</span>`+
-				`</div>`, folder.Name, len(folder.Files)))
-		buf.WriteString(`<div class="tree-children smart-folder-children">`)
+				`</div>`, folder.Collapsed, icon, folder.Name, len(folder.Files)))
+		buf.WriteString(`<div class="tree-children smart-folder-children"` + childrenStyle + `>`)
 		for _, f := range folder.Files {
 			escapedName := template.HTMLEscapeString(f.Name)
-			escapedTool := template.HTMLEscapeString(f.ToolName)
+			escapedBadge := template.HTMLEscapeString(f.Badge)
 			escapedSID := template.HTMLEscapeString(f.SessionID)
 			escapedHref := pathEscapeSegments(f.RelPath)
 			buf.WriteString(fmt.Sprintf(
 				`<div class="tree-item"><div class="tree-node"><span class="tree-file smart-folder-file">`+
 					treeFileIcon+
-					`<a href="/view/%s">%s</a>`+
+					`<a href="/view/%s" title="%s">%s</a>`+
 					`<span class="smart-folder-meta">`+
 					`<span class="session-operation-badge session-operation-%s">%s</span>`+
 					`<span class="smart-folder-time">%s</span>`+
 					`<span class="smart-folder-sid">%s</span>`+
 					`</span></span></div></div>`,
-				escapedHref, escapedName, escapedTool, escapedTool,
+				escapedHref, template.HTMLEscapeString(f.RelPath), escapedName, escapedBadge, escapedBadge,
 				template.HTMLEscapeString(f.TimeAgo), escapedSID))
 		}
 		buf.WriteString(`</div></div>`)

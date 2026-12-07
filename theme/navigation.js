@@ -1558,7 +1558,8 @@ function restoreSmartFolderState() {
         if (!stored) return;
         const state = JSON.parse(stored);
         document.querySelectorAll('.smart-folder').forEach(folder => {
-            if (state[folder.dataset.folder]) setSmartFolderCollapsed(folder, true);
+            const id = folder.dataset.folder;
+            if (id in state) setSmartFolderCollapsed(folder, state[id]);
         });
     } catch (e) {
         console.error('[SmartFolders] Failed to restore state:', e);
