@@ -2592,6 +2592,7 @@ func serveFile(w http.ResponseWriter, r *http.Request) {
 	browse := currentBrowseDir()
 
 	if !isWhitelistedFile(absFilePath) {
+		addSandboxCSP(w)
 		// Serve co-located assets (images, CSS, JS) referenced by markdown files
 		ext := strings.ToLower(filepath.Ext(absFilePath))
 		if _, ok := allowedAssetExts[ext]; ok {
@@ -2703,13 +2704,21 @@ func renderedClasses() *regexp.Regexp {
 	return regexp.MustCompile(`^(` + strings.Join(classes, "|") + `)$`)
 }
 
+// previewSandbox lets user HTML and SVG run scripts, but without
+// allow-same-origin, so they cannot call peekm's endpoints.
+const previewSandbox = "allow-scripts allow-popups"
+
+func addSandboxCSP(w http.ResponseWriter) {
+	w.Header().Add("Content-Security-Policy", "sandbox "+previewSandbox)
+}
+
 func renderPreviewContent(absPath, relPath, ext string) template.HTML {
 	escapedPath := pathEscapeSegments(relPath)
 	switch ext {
 	case ".html", ".htm":
 		return template.HTML(fmt.Sprintf(
-			`<iframe src="/preview-content/%s" style="width:100%%; height:calc(100vh - 200px); border:1px solid var(--borderColor-muted); border-radius:6px; background:white;"></iframe>`,
-			escapedPath))
+			`<iframe src="/preview-content/%s" sandbox="%s" style="width:100%%; height:calc(100vh - 200px); border:1px solid var(--borderColor-muted); border-radius:6px; background:white;"></iframe>`,
+			escapedPath, previewSandbox))
 	case ".svg":
 		return template.HTML(fmt.Sprintf(
 			`<div style="text-align:center; padding:16px;"><img src="/preview-content/%s" style="max-width:100%%; max-height:calc(100vh - 200px);" alt="%s"></div>`,
@@ -2736,6 +2745,7 @@ func servePreviewContent(w http.ResponseWriter, r *http.Request) {
 	}
 	// A live reload re-creates the iframe; without revalidation Chrome reuses a cached copy of an older file.
 	w.Header().Set("Cache-Control", "no-cache")
+	addSandboxCSP(w)
 
 	absPath := resolveFilePath(relPath)
 

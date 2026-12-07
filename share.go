@@ -448,6 +448,7 @@ func serveSharedFile(w http.ResponseWriter, r *http.Request) {
 
 	// Asset passthrough: /s/{token}/style.css
 	if assetPath != "" {
+		addSandboxCSP(w)
 		serveSharedAsset(w, r, entry, assetPath)
 		return
 	}
@@ -474,6 +475,7 @@ func serveSharedRawFile(w http.ResponseWriter, r *http.Request, entry *shareEntr
 		ct = "text/plain; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", ct)
+	addSandboxCSP(w)
 	http.ServeFile(w, r, entry.FilePath)
 }
 
