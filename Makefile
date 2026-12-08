@@ -2,6 +2,8 @@
 
 all: check
 
+SOURCE_FILES = $(shell find . -path ./.claude -prune -o -path ./.git -prune -o -type f -print)
+
 build:
 	go build ./...
 
@@ -9,7 +11,7 @@ test:
 	go test -race ./...
 
 fmt:
-	@output=$$(gofmt -s -d .); \
+	@output=$$(gofmt -s -d $(filter %.go,$(SOURCE_FILES))); \
 	if [ -n "$$output" ]; then echo "$$output"; exit 1; fi
 
 vet:
@@ -22,7 +24,7 @@ ineffassign:
 	ineffassign ./...
 
 misspell:
-	misspell -error .
+	misspell -error $(SOURCE_FILES)
 
 staticcheck:
 	staticcheck ./...
