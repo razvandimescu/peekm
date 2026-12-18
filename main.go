@@ -1754,7 +1754,7 @@ func handleDirCreated(watcher *fsnotify.Watcher, dirPath string) {
 			return nil
 		}
 		if info.IsDir() {
-			if path != dirPath && isExcludedDir(path, info) {
+			if isExcludedDir(path, info) {
 				return filepath.SkipDir
 			}
 			if err := watcher.Add(path); err != nil {

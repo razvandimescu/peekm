@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 func sseClient(t *testing.T) chan string {
@@ -129,6 +131,32 @@ func TestDirWatchSkipsBadEntries(t *testing.T) {
 	t.Cleanup(func() { removeFromWhitelist(path) })
 	if msgs := collect(ch, 500*time.Millisecond); len(msgs) != 1 || !strings.Contains(msgs[0], `"type":"file_added","path":"sub/new.md"`) {
 		t.Fatalf("got %q, want one file_added for sub/new.md", msgs)
+	}
+}
+
+func TestDirCreatedWatchesOnlyIncludedDirs(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	setBrowseDir(t, home)
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { watcher.Close() })
+
+	docs := filepath.Join(home, "docs")
+	for _, dir := range []string{docs, filepath.Join(home, "node_modules"), filepath.Join(home, ".git")} {
+		mustMkdir(t, filepath.Join(dir, "sub"))
+		handleDirCreated(watcher, dir)
+	}
+
+	got := watcher.WatchList()
+	slices.Sort(got)
+	if want := []string{docs, filepath.Join(docs, "sub")}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
