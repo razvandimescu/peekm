@@ -177,20 +177,19 @@ func TestEntryLimitLeavesRoomInBothTables(t *testing.T) {
 }
 
 // kqueue holds a file descriptor per entry of each watched directory, so the
-// directories to watch stop before their entries pass the limit.
+// deepest directories are dropped once the entries pass the limit.
 func TestCollectDirectoriesStopsAtLimit(t *testing.T) {
 	dir := t.TempDir()
-	for _, sub := range []string{"a", "b"} {
-		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		mustWrite(t, filepath.Join(dir, sub, "x.md"), "x")
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, sub := range []string{filepath.Join(a, "deep"), b} {
+		mustMkdir(t, sub)
+		mustWrite(t, filepath.Join(sub, "x.md"), "x")
 	}
 
 	var wm watcherManager
-	// dir holds 2 entries (a, b); a and b hold 1 each
-	got := wm.collectDirectories(dir, 3)
-	if want := []string{dir, filepath.Join(dir, "a")}; !slices.Equal(got, want) {
+	// dir holds 2 entries (a, b); a, a/deep and b hold 1 each
+	got := wm.collectDirectories(dir, 4)
+	if want := []string{dir, a, b}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
