@@ -638,7 +638,7 @@ func (m *watcherManager) collectDirectories(rootDir string, limit int) []string 
 	for i, dir := range dirsToWatch {
 		total += entries[dir]
 		if total > limit {
-			log.Printf("Warning: Watching %d of %d directories in %s (file descriptor limit). Add large directories to .peekmignore.", i, len(dirsToWatch), rootDir)
+			log.Printf("Warning: Watching %d of %d directories in %s (open file limit). Add large directories to .peekmignore.", i, len(dirsToWatch), rootDir)
 			return dirsToWatch[:i]
 		}
 	}

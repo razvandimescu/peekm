@@ -160,6 +160,22 @@ func TestDirCreatedWatchesOnlyIncludedDirs(t *testing.T) {
 	}
 }
 
+func TestEntryLimitLeavesRoomInBothTables(t *testing.T) {
+	tests := []struct {
+		name                string
+		descriptors, vnodes uint64
+		want                int
+	}{
+		{"few descriptors", 256, 263168, 192},
+		{"descriptor limit above the vnode table", 1048576, 263168, 32896},
+	}
+	for _, tt := range tests {
+		if got := entryLimit(tt.descriptors, tt.vnodes); got != tt.want {
+			t.Errorf("%s: entryLimit() = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
 // kqueue holds a file descriptor per entry of each watched directory, so the
 // directories to watch stop before their entries pass the limit.
 func TestCollectDirectoriesStopsAtLimit(t *testing.T) {
