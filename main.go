@@ -606,7 +606,7 @@ func (m *watcherManager) watchDirectory(rootDir string) error {
 
 // collectDirectories returns rootDir and the directories below it to watch.
 // It skips entries it cannot read, so one of them cannot stop the walk, and
-// stops before the watched directories hold more than limit entries.
+// drops the deepest directories when the tree holds more than limit entries.
 func (m *watcherManager) collectDirectories(rootDir string, limit int) []string {
 	var dirsToWatch []string
 	entries := map[string]int{}
@@ -634,11 +634,14 @@ func (m *watcherManager) collectDirectories(rootDir string, limit int) []string 
 		return nil
 	})
 
+	depth := func(dir string) int { return strings.Count(dir, string(filepath.Separator)) }
+	slices.SortStableFunc(dirsToWatch, func(a, b string) int { return depth(a) - depth(b) })
+
 	total := 0
 	for i, dir := range dirsToWatch {
 		total += entries[dir]
 		if total > limit {
-			log.Printf("Warning: Watching %d of %d directories in %s (file descriptor limit). Add large directories to .peekmignore.", i, len(dirsToWatch), rootDir)
+			log.Printf("Warning: Watching %d of %d directories in %s (open file limit). Add large directories to .peekmignore.", i, len(dirsToWatch), rootDir)
 			return dirsToWatch[:i]
 		}
 	}
@@ -1754,7 +1757,7 @@ func handleDirCreated(watcher *fsnotify.Watcher, dirPath string) {
 			return nil
 		}
 		if info.IsDir() {
-			if path != dirPath && isExcludedDir(path, info) {
+			if isExcludedDir(path, info) {
 				return filepath.SkipDir
 			}
 			if err := watcher.Add(path); err != nil {

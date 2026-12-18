@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 func sseClient(t *testing.T) chan string {
@@ -132,21 +134,62 @@ func TestDirWatchSkipsBadEntries(t *testing.T) {
 	}
 }
 
+func TestDirCreatedWatchesOnlyIncludedDirs(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	setBrowseDir(t, home)
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { watcher.Close() })
+
+	docs := filepath.Join(home, "docs")
+	for _, dir := range []string{docs, filepath.Join(home, "node_modules"), filepath.Join(home, ".git")} {
+		mustMkdir(t, filepath.Join(dir, "sub"))
+		handleDirCreated(watcher, dir)
+	}
+
+	got := watcher.WatchList()
+	slices.Sort(got)
+	if want := []string{docs, filepath.Join(docs, "sub")}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestEntryLimitLeavesRoomInBothTables(t *testing.T) {
+	tests := []struct {
+		name                string
+		descriptors, vnodes uint64
+		want                int
+	}{
+		{"few descriptors", 256, 263168, 192},
+		{"descriptor limit above the vnode table", 1048576, 263168, 32896},
+	}
+	for _, tt := range tests {
+		if got := entryLimit(tt.descriptors, tt.vnodes); got != tt.want {
+			t.Errorf("%s: entryLimit() = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
 // kqueue holds a file descriptor per entry of each watched directory, so the
-// directories to watch stop before their entries pass the limit.
+// deepest directories are dropped once the entries pass the limit.
 func TestCollectDirectoriesStopsAtLimit(t *testing.T) {
 	dir := t.TempDir()
-	for _, sub := range []string{"a", "b"} {
-		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		mustWrite(t, filepath.Join(dir, sub, "x.md"), "x")
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, sub := range []string{filepath.Join(a, "deep"), b} {
+		mustMkdir(t, sub)
+		mustWrite(t, filepath.Join(sub, "x.md"), "x")
 	}
 
 	var wm watcherManager
-	// dir holds 2 entries (a, b); a and b hold 1 each
-	got := wm.collectDirectories(dir, 3)
-	if want := []string{dir, filepath.Join(dir, "a")}; !slices.Equal(got, want) {
+	// dir holds 2 entries (a, b); a, a/deep and b hold 1 each
+	got := wm.collectDirectories(dir, 4)
+	if want := []string{dir, a, b}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
