@@ -289,22 +289,13 @@
     </style>
     <script>{{.DiagramViewerJS}}</script>
     <script>{{.DownloadMenuJS}}</script>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js" integrity="sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP" crossorigin="anonymous"></script>
     <script>
-        (function() {
-            if (typeof mermaid === 'undefined') return;
-            // Defer init+run to DOMContentLoaded so theme-manager.js (loaded later in body)
-            // has already applied data-color-mode from localStorage. Without this defer,
-            // mermaid would pick its theme from a stale OS-only signal.
-            document.addEventListener('DOMContentLoaded', function() {
-                // Cache mermaid sources before run() consumes them — DOCX export re-renders
-                // them in light theme to preserve contrast on a white page background.
-                stashMermaidSources();
-                mermaid.initialize({ startOnLoad: false, theme: isDarkMode() ? 'dark' : 'default', securityLevel: 'strict' });
-                try { mermaid.run({ querySelector: 'pre.mermaid:not([data-processed="true"]), .mermaid:not([data-processed="true"])' }); }
-                catch (e) { console.warn('[mermaid] render failed', e); }
-            });
-        })();
+        // Wait for DOMContentLoaded so theme-manager.js (loaded later in body) has
+        // already applied data-color-mode from localStorage. Without this,
+        // mermaid would pick its theme from a stale OS-only signal.
+        document.addEventListener('DOMContentLoaded', function() {
+            renderMermaidDiagrams(isDarkMode());
+        });
     </script>
 </head>
 <body>
@@ -391,15 +382,11 @@
             btn.addEventListener('click', function() {
                 setTheme(isDarkMode() ? 'light' : 'dark');
                 paint();
-                if (typeof mermaid !== 'undefined') {
-                    document.querySelectorAll('.mermaid[data-mermaid-source]').forEach(function(el) {
-                        el.removeAttribute('data-processed');
-                        el.textContent = el.dataset.mermaidSource;
-                    });
-                    mermaid.initialize({ startOnLoad: false, theme: isDarkMode() ? 'dark' : 'default', securityLevel: 'strict' });
-                    try { mermaid.run({ querySelector: 'pre.mermaid:not([data-processed="true"]), .mermaid:not([data-processed="true"])' }); }
-                    catch (e) { console.warn('[mermaid] re-render failed', e); }
-                }
+                document.querySelectorAll('.mermaid[data-mermaid-source]').forEach(function(el) {
+                    el.removeAttribute('data-processed');
+                    el.textContent = el.dataset.mermaidSource;
+                });
+                renderMermaidDiagrams(isDarkMode());
             });
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
             paint();

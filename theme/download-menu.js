@@ -39,10 +39,14 @@
         return libsPromise;
     }
 
-    function loadScript(src) {
+    function loadScript(src, integrity) {
         return new Promise(function(resolve, reject) {
             var s = document.createElement('script');
             s.src = src;
+            if (integrity) {
+                s.integrity = integrity;
+                s.crossOrigin = 'anonymous';
+            }
             s.onload = resolve;
             s.onerror = function() { reject(new Error('Failed to load ' + src)); };
             document.head.appendChild(s);
@@ -181,6 +185,25 @@
         document.querySelectorAll('.mermaid:not([data-processed="true"])').forEach(function(el) {
             el.dataset.mermaidSource = el.textContent.trim();
         });
+    };
+
+    var MERMAID_PENDING = 'pre.mermaid:not([data-processed="true"]), .mermaid:not([data-processed="true"])';
+    var mermaidPromise = null;
+
+    window.renderMermaidDiagrams = function(dark) {
+        if (!document.querySelector(MERMAID_PENDING)) return;
+        stashMermaidSources();
+        mermaidPromise = mermaidPromise || loadScript(
+            'https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js',
+            'sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP'
+        ).catch(function(err) {
+            mermaidPromise = null;
+            throw err;
+        });
+        mermaidPromise.then(function() {
+            mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' });
+            return mermaid.run({ querySelector: MERMAID_PENDING });
+        }).catch(function(e) { console.warn('[mermaid] render failed', e); });
     };
 
     window.initDownloadMenu = function(split) {
