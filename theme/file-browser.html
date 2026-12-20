@@ -266,10 +266,6 @@
             gap: 16px;
         }
 
-        .top-bar-divider {
-            display: none;
-        }
-
         /* View switcher — segmented control */
         .top-bar-views {
             display: flex;
@@ -279,13 +275,6 @@
             border-radius: 6px;
             padding: 2px;
             gap: 0;
-        }
-
-        /* Actions group */
-        .top-bar-actions {
-            display: flex;
-            align-items: center;
-            gap: 2px;
         }
 
         .top-bar button {
@@ -330,19 +319,6 @@
         /* Mobile search button — hidden on desktop */
         .mobile-search-btn {
             display: none;
-        }
-
-        /* Action buttons — borderless, quieter */
-        .top-bar-actions button {
-            border-color: transparent;
-            color: var(--fgColor-muted);
-            padding: 8px 10px;
-        }
-
-        .top-bar-actions button:hover {
-            color: var(--fgColor-default);
-            background: var(--bgColor-muted);
-            border-color: transparent;
         }
 
         /* Search bar */
@@ -1393,10 +1369,6 @@
                 background: var(--bgColor-default);
             }
 
-            .top-bar-divider {
-                display: none;
-            }
-
             /* Hide connection label, keep dot + AI badge */
             .connection-label,
             .connection-count {
@@ -1747,7 +1719,6 @@
         .standup-more li { margin: 4px 0; font-size: 14px; }
         .standup-evidence { margin-top: 10px; font-size: 14px; color: var(--fgColor-default); }
         .standup-evidence code { font-family: var(--font-mono); font-size: 12.5px; }
-        .standup-more-count { color: var(--fgColor-muted); }
         .standup-prompt { color: var(--fgColor-muted); }
         .standup-sessions { margin-top: 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--fgColor-muted); }
 
@@ -2909,24 +2880,12 @@
 
             if (!childrenContainer || !icon) return;
 
-            // Toggle visibility
-            const isExpanded = childrenContainer.style.display === 'none';
-            if (isExpanded) {
-                // Expand
-                childrenContainer.style.display = 'block';
-                icon.textContent = '▼';
-                dirElement.dataset.collapsed = 'false';
-            } else {
-                // Collapse
-                childrenContainer.style.display = 'none';
-                icon.textContent = '▶';
-                dirElement.dataset.collapsed = 'true';
-            }
+            const expand = childrenContainer.style.display === 'none';
+            childrenContainer.style.display = expand ? 'block' : 'none';
+            icon.textContent = expand ? '▼' : '▶';
+            dirElement.dataset.collapsed = String(!expand);
 
-            // Save state to localStorage (function defined in navigation.js)
-            if (typeof saveTreeState === 'function') {
-                saveTreeState();
-            }
+            saveTreeState();
         }
 
         // Drag-and-drop file moving (event delegation on sidebar-tree)
@@ -3042,7 +3001,7 @@
                     scheduleTreeRefresh();
                     // Redirect if moved file is currently viewed
                     var current = decodeURIComponent(window.location.pathname.replace('/view/', ''));
-                    if (current === source && typeof navigate === 'function') {
+                    if (current === source) {
                         navigate('/view/' + data.newPath);
                     }
                 })
@@ -3075,11 +3034,6 @@
                     panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }, 350);
             }
-        }
-
-        // Copy to Clipboard with Visual Feedback
-        function copyToClipboard(text) {
-            copyText(text);
         }
 
         // Format ISO timestamp to relative time
@@ -3151,7 +3105,6 @@
                 el.title = cold ? el.dataset.explain : '';
             });
         }
-        window.renderIdleReadout = renderIdleReadout;
 
         // First render happens in navigation.js reinitializeScripts(); this keeps
         // relative times current.
