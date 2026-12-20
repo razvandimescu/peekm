@@ -70,7 +70,7 @@
                 {{template "standup-filelist" .}}
             </details>
             {{end}}
-            <div class="standup-sessions">{{len .Sessions}} session{{if ne (len .Sessions) 1}}s{{end}} · {{.SessionRange}}</div>
+            <div class="standup-sessions">{{.Sessions}} session{{if ne .Sessions 1}}s{{end}} · {{.SessionRange}}</div>
         </div>
         {{end}}
 

@@ -35,68 +35,6 @@ func TestPiSessionIDFromName(t *testing.T) {
 // sample to keep in sync with the format.
 const piFixturePath = "transcript/testdata/pi-session.jsonl"
 
-func renderedTranscriptText(turns []transcriptTurn) string {
-	var all strings.Builder
-	for _, turn := range turns {
-		for _, b := range turn.Blocks {
-			all.WriteString(string(b.HTML))
-			all.WriteString(b.Text)
-			all.WriteString(b.ToolSummary)
-		}
-	}
-	return all.String()
-}
-
-func findToolUseBlock(turns []transcriptTurn, toolName string) *contentBlock {
-	for i := range turns {
-		for j := range turns[i].Blocks {
-			if turns[i].Blocks[j].Type == "tool_use" && turns[i].Blocks[j].ToolName == toolName {
-				return &turns[i].Blocks[j]
-			}
-		}
-	}
-	return nil
-}
-
-func firstAssistantModel(turns []transcriptTurn) string {
-	for _, turn := range turns {
-		if turn.Role == "assistant" && turn.Model != "" {
-			return turn.Model
-		}
-	}
-	return ""
-}
-
-func TestParsePiTranscript(t *testing.T) {
-	_, turns, err := parseTranscript(piFixturePath) // via dispatch, exercises sniffing too
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	text := renderedTranscriptText(turns)
-	for _, want := range []string{"fix the bug", "On it.", "Done.", "go test ./..."} {
-		if !strings.Contains(text, want) {
-			t.Errorf("transcript missing %q", want)
-		}
-	}
-	if strings.Contains(text, "abandoned branch reply") {
-		t.Error("abandoned branch entry leaked into active-branch transcript")
-	}
-
-	// edit toolCall renders as an Edit tool_use with the toolResult paired in
-	editBlock := findToolUseBlock(turns, "Edit")
-	if editBlock == nil {
-		t.Fatal("Edit tool_use block missing")
-	}
-	if editBlock.Result == nil {
-		t.Error("toolResult not paired with its toolCall")
-	}
-
-	if model := firstAssistantModel(turns); model != "gpt-5.6-sol" {
-		t.Errorf("model = %q, want gpt-5.6-sol", model)
-	}
-}
-
 func TestExtractSessionSummaryPi(t *testing.T) {
 	if got := extractSessionSummary(piFixturePath); got != "fix the bug" {
 		t.Errorf("summary = %q, want %q", got, "fix the bug")

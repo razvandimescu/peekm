@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/razvandimescu/peekm/transcript"
@@ -23,13 +22,7 @@ import (
 
 func piAgentDir() string { return homeSubdir(".pi", "agent") }
 
-func piSessionsDir() string {
-	agentDir := piAgentDir()
-	if agentDir == "" {
-		return ""
-	}
-	return filepath.Join(agentDir, "sessions")
-}
+func piSessionsDir() string { return homeSubdir(".pi", "agent", "sessions") }
 
 // piExtensionTemplate is the TypeScript extension pi auto-loads from
 // ~/.pi/agent/extensions. It mirrors peekm-hook.sh: edit events are persisted
@@ -284,9 +277,6 @@ func discoverPiSessions(baseDir string, knownSessionIDs map[string]bool) []timel
 		}
 		sessions = append(sessions, piSessionsIn(filepath.Join(root, dir.Name()), baseDir, knownSessionIDs)...)
 	}
-	sort.Slice(sessions, func(i, j int) bool {
-		return sessions[i].newestTime.After(sessions[j].newestTime)
-	})
 	return sessions
 }
 

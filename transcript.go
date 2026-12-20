@@ -47,7 +47,6 @@ type transcriptTemplateData struct {
 type transcriptTurn struct {
 	Role        string // "user" or "assistant"
 	Blocks      []contentBlock
-	Model       string
 	Timestamp   string
 	Collapsible bool // whole-turn clamp when accumulated content renders tall
 	LineCount   int  // estimated rendered lines for the toggle label
@@ -159,9 +158,6 @@ func isSystemNoise(text string) bool {
 // extractSessionSummary reads the first real user message from a transcript JSONL.
 // Skips system caveats, slash commands, and empty messages. Returns truncated text.
 func extractSessionSummary(transcriptPath string) string {
-	if transcriptPath == "" {
-		return ""
-	}
 	f, err := os.Open(transcriptPath)
 	if err != nil {
 		return ""
@@ -169,7 +165,7 @@ func extractSessionSummary(transcriptPath string) string {
 	defer f.Close()
 
 	dec := json.NewDecoder(f)
-	for i := 0; i < 50; i++ {
+	for i := 0; i < transcriptHeadRecords; i++ {
 		var raw json.RawMessage
 		if dec.Decode(&raw) != nil {
 			break
@@ -252,16 +248,6 @@ func extractUserText(content json.RawMessage) string {
 	return ""
 }
 
-// parseTranscript reads a session transcript (Claude Code or pi, detected by
-// content) and renders it into view-model turns.
-func parseTranscript(path string) (*transcript.Session, []transcriptTurn, error) {
-	sess, err := transcript.ParseFile(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	return sess, renderSessionTurns(sess), nil
-}
-
 // renderSessionTurns maps the neutral transcript model onto the view model:
 // markdown to HTML, tool formatters, and collapse heuristics.
 func renderSessionTurns(sess *transcript.Session) []transcriptTurn {
@@ -278,7 +264,7 @@ func renderSessionTurns(sess *transcript.Session) []transcriptTurn {
 // run of unpaired tool results is a session resumed from compacted context;
 // those results render as a single context_summary marker.
 func renderTurn(t transcript.Turn, md goldmark.Markdown, first bool) transcriptTurn {
-	vt := transcriptTurn{Role: t.Role, Model: t.Model}
+	vt := transcriptTurn{Role: t.Role}
 	if !t.Timestamp.IsZero() {
 		vt.Timestamp = t.Timestamp.Format(time.RFC3339)
 	}
@@ -648,57 +634,41 @@ func formatReadInput(m map[string]interface{}) template.HTML {
 }
 
 func formatEditInput(m map[string]interface{}) template.HTML {
-	fp := toolInputStr(m, "file_path")
-	if fp == "" {
-		return ""
-	}
-	var b strings.Builder
-	writeFileLabel(&b, fp, "")
-	b.WriteString(lineDiffHTML(toolInputStr(m, "old_string"), toolInputStr(m, "new_string"), diffMaxLines))
-	b.WriteString(`</div>`)
-	return template.HTML(b.String())
+	return fileDiffHTML(m, "", editDiffHTML(m))
 }
 
 func formatMultiEditInput(m map[string]interface{}) template.HTML {
-	fp := toolInputStr(m, "file_path")
-	if fp == "" {
-		return ""
-	}
 	edits, ok := m["edits"].([]interface{})
 	if !ok || len(edits) == 0 {
 		return formatEditInput(m)
 	}
-	var b strings.Builder
-	writeFileLabel(&b, fp, fmt.Sprintf("%d edits", len(edits)))
+	var diffs []string
 	for _, e := range edits {
-		em, ok := e.(map[string]interface{})
-		if !ok {
-			continue
+		if em, ok := e.(map[string]interface{}); ok {
+			diffs = append(diffs, editDiffHTML(em))
 		}
-		b.WriteString(lineDiffHTML(toolInputStr(em, "old_string"), toolInputStr(em, "new_string"), diffMaxLines))
 	}
-	b.WriteString(`</div>`)
-	return template.HTML(b.String())
+	return fileDiffHTML(m, fmt.Sprintf("%d edits", len(edits)), diffs...)
 }
 
 func formatWriteInput(m map[string]interface{}) template.HTML {
+	content := toolInputStr(m, "content")
+	lines := strings.Count(content, "\n") + 1
+	return fileDiffHTML(m, fmt.Sprintf("%d %s", lines, plural(lines, "line")), lineDiffHTML("", content))
+}
+
+func editDiffHTML(m map[string]interface{}) string {
+	return lineDiffHTML(toolInputStr(m, "old_string"), toolInputStr(m, "new_string"))
+}
+
+// fileDiffHTML renders a file-name badge, an optional muted meta note (e.g. edit
+// count or line count) and the diffs. Empty when the input names no file.
+func fileDiffHTML(m map[string]interface{}, meta string, diffs ...string) template.HTML {
 	fp := toolInputStr(m, "file_path")
 	if fp == "" {
 		return ""
 	}
-	content := toolInputStr(m, "content")
-	lines := strings.Count(content, "\n") + 1
-	label := fmt.Sprintf("%d %s", lines, plural(lines, "line"))
 	var b strings.Builder
-	writeFileLabel(&b, fp, label)
-	b.WriteString(lineDiffHTML("", content, diffMaxLines))
-	b.WriteString(`</div>`)
-	return template.HTML(b.String())
-}
-
-// writeFileLabel opens a structured-input container with a file-name badge and
-// an optional muted meta note (e.g. edit count or line count). Caller closes </div>.
-func writeFileLabel(b *strings.Builder, fp, meta string) {
 	b.WriteString(`<div class="transcript-structured-input" title="`)
 	b.WriteString(esc(fp))
 	b.WriteString(`"><span>`)
@@ -707,6 +677,11 @@ func writeFileLabel(b *strings.Builder, fp, meta string) {
 	if meta != "" {
 		b.WriteString(` <span class="transcript-structured-range">(` + esc(meta) + `)</span>`)
 	}
+	for _, d := range diffs {
+		b.WriteString(d)
+	}
+	b.WriteString(`</div>`)
+	return template.HTML(b.String())
 }
 
 // diffMaxLines caps rendered diff lines per hunk; the whole tool call already
@@ -716,7 +691,7 @@ const diffMaxLines = 60
 
 // lineDiffHTML renders a line-level red/green diff preserving shared context,
 // so the shape of a change is visible at a glance. Empty when both sides blank.
-func lineDiffHTML(oldStr, newStr string, maxLines int) string {
+func lineDiffHTML(oldStr, newStr string) string {
 	if oldStr == "" && newStr == "" {
 		return ""
 	}
@@ -727,7 +702,7 @@ func lineDiffHTML(oldStr, newStr string, maxLines int) string {
 	var b strings.Builder
 	b.WriteString(`<pre class="transcript-mini-diff">`)
 	for i, op := range ops {
-		if i >= maxLines {
+		if i >= diffMaxLines {
 			b.WriteString(fmt.Sprintf(`<span class="diff-meta">… %d more %s</span>`,
 				len(ops)-i, plural(len(ops)-i, "line")))
 			break
@@ -864,13 +839,14 @@ func truncateString(s string, maxLen int) string {
 // fillTranscriptView loads the conversation or, with view=changes, the net
 // diff of a Claude Code session (pi records no pre-edit content).
 func fillTranscriptView(data *transcriptTemplateData, path, source, view string) error {
-	var sess *transcript.Session
-	var err error
+	sess, err := transcript.ParseFile(path)
+	if err != nil {
+		return err
+	}
 	if view == "changes" && source != transcript.HarnessPi {
-		if sess, err = transcript.ParseFile(path); err == nil {
-			data.Changes, err = buildChangesView(path, data.SessionID)
-		}
-	} else if sess, data.Turns, err = parseTranscript(path); err == nil {
+		data.Changes, err = buildChangesView(path, data.SessionID)
+	} else {
+		data.Turns = renderSessionTurns(sess)
 		err = stashTranscriptBodies(data.SessionID, data.Turns)
 	}
 	if err != nil {

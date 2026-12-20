@@ -59,7 +59,7 @@ func TestRankProjectsInversion(t *testing.T) {
 	// must outrank a high-time, zero-commit one.
 	projects := []standupProject{
 		{Name: "high-time", Edits: 60, active: 120 * time.Minute},
-		{Name: "high-commit", Commits: []standupCommit{{Short: "abc", Subject: "x"}}, Edits: 2, active: time.Minute},
+		{Name: "high-commit", Commits: []standupCommit{{Subject: "x"}}, Edits: 2, active: time.Minute},
 	}
 	rankProjects(projects)
 	if projects[0].Name != "high-commit" {
@@ -199,7 +199,7 @@ func TestStandupMarkdownRoundTrips(t *testing.T) {
 			Insertions: 951, Deletions: 258,
 			HeadCommits: []standupCommit{{Subject: "fix: a thing"}},
 			MoreCommits: []standupCommit{{Subject: "y"}},
-			Sessions:    []standupSession{{}, {}}, SessionRange: "14:21–22:27",
+			Sessions:    2, SessionRange: "14:21–22:27",
 		}},
 		Tail: []standupProject{{TailSummary: "gopdf 0.7h · 2 commits"}},
 	}
