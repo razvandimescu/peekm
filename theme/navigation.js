@@ -158,6 +158,18 @@ function connectSSE() {
     };
 }
 
+async function fetchPage(url) {
+    const response = await fetch(url, {
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+    return new DOMParser().parseFromString(await response.text(), 'text/html');
+}
+
 // Navigate to a new URL using fetch + content swap (SPA style)
 async function navigate(url, addToHistory = true) {
     try {
@@ -169,21 +181,7 @@ async function navigate(url, addToHistory = true) {
         if (loadingContent) loadingContent.classList.add('loading');
 
         // Fetch partial content
-        const response = await fetch(url, {
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest'
-            }
-        });
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
-        const html = await response.text();
-
-        // Parse the response to extract the main content
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
+        const doc = await fetchPage(url);
         const newContent = doc.getElementById('content');
 
         if (!newContent) {
@@ -1291,56 +1289,43 @@ async function refreshTranscript() {
     const content = document.getElementById('content');
     if (!content || content.dataset.view !== 'transcript') return;
 
-    const input = document.getElementById('reply-input');
-    const draft = input ? input.value : '';
-    const hadFocus = input && document.activeElement === input;
-    const opened = [];
-    content.querySelectorAll('.transcript-longtext-toggle > input').forEach(function(cb, i) {
-        if (cb.checked) opened.push(i);
-    });
-    const openDetails = [];
-    content.querySelectorAll('details').forEach(function(d, i) {
-        if (d.open) openDetails.push(i);
-    });
-    // #content is the scroll container (body is overflow:hidden), and navigate()
-    // replaces it wholesale — the fresh element starts at scrollTop 0, so scroll
-    // must be captured here and re-applied to the new element.
+    const url = window.location.pathname + window.location.search;
+    if (!document.getElementById('transcript-bottom')) return navigate(url, false);
+
+    const page = await fetchPage(url).catch(error => console.error('[Transcript] Refresh failed:', error));
+    const fresh = page?.getElementById('content');
+    if (!fresh || !content.isConnected) return;
+
     const nearBottom = content.scrollTop + content.clientHeight >= content.scrollHeight - 120;
-    const scrollTop = content.scrollTop;
+    const viewTop = content.getBoundingClientRect().top;
+    const firstVisible = [...content.querySelectorAll('.transcript-turn')]
+        .find(turn => turn.getBoundingClientRect().bottom > viewTop);
+    const topBefore = firstVisible?.getBoundingClientRect().top;
 
-    // Anchor to the topmost visible turn, not a pixel offset: new events append
-    // below and collapse states can change above, so an absolute scrollTop would
-    // land on different content. Turn indices are stable (appends only).
-    let anchorIndex = -1, anchorTop = 0;
-    if (!nearBottom) {
-        const turns = content.querySelectorAll('.transcript-turn');
-        for (let i = 0; i < turns.length; i++) {
-            const r = turns[i].getBoundingClientRect();
-            if (r.bottom > 0) { anchorIndex = i; anchorTop = r.top; break; }
-        }
-    }
+    patchNode(content, fresh);
+    applyThemeToContent(document.documentElement.dataset.colorMode);
+    window.renderIdleReadout?.();
 
-    await navigate(window.location.pathname + window.location.search, false);
-
-    const fresh = document.getElementById('content');
-    if (!fresh) return;
-    const toggles = fresh.querySelectorAll('.transcript-longtext-toggle > input');
-    opened.forEach(function(i) { if (toggles[i]) toggles[i].checked = true; });
-    const freshDetails = fresh.querySelectorAll('details');
-    openDetails.forEach(function(i) { if (freshDetails[i]) freshDetails[i].open = true; });
-    const freshInput = document.getElementById('reply-input');
-    if (freshInput && draft) freshInput.value = draft;
-    if (freshInput && hadFocus) freshInput.focus();
     if (nearBottom) {
-        fresh.scrollTop = fresh.scrollHeight;
+        content.scrollTop = content.scrollHeight;
+    } else if (firstVisible?.isConnected) {
+        const shift = firstVisible.getBoundingClientRect().top - topBefore;
+        if (shift) content.scrollTop += shift;
+    }
+}
+
+function patchNode(node, fresh) {
+    if (node.isEqualNode(fresh)) return;
+    if (node.nodeType !== Node.ELEMENT_NODE || node.nodeName !== fresh.nodeName) {
+        node.replaceWith(fresh);
         return;
     }
-    const freshTurns = fresh.querySelectorAll('.transcript-turn');
-    if (anchorIndex >= 0 && freshTurns[anchorIndex]) {
-        fresh.scrollTop += freshTurns[anchorIndex].getBoundingClientRect().top - anchorTop;
-    } else {
-        fresh.scrollTop = scrollTop;
+    for (const { name, value } of fresh.attributes) {
+        if (name !== 'open') node.setAttribute(name, value);
     }
+    const next = [...fresh.childNodes];
+    [...node.childNodes].forEach((child, i) => next[i] ? patchNode(child, next[i]) : child.remove());
+    node.append(...next.slice(node.childNodes.length));
 }
 
 // Live timeline: refresh on SSE session activity so active pulses, last-tool
