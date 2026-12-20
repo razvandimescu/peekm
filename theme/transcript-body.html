@@ -1,0 +1,24 @@
+{{define "thinking"}}<pre class="transcript-thinking-content">{{.Text}}</pre>{{end}}
+
+{{define "tool_use"}}
+{{if .ToolInputHTML}}<div class="transcript-tool-structured">{{.ToolInputHTML}}</div>{{end}}
+{{if .ToolInput}}
+<details class="transcript-tool-raw">
+    <summary>Raw</summary>
+    <pre class="transcript-tool-input">{{.ToolInput}}</pre>
+</details>
+{{end}}
+{{if .Result}}
+<div class="transcript-tool-result-inline">
+    {{if .Result.HTML}}<div class="transcript-text markdown-body">{{.Result.HTML}}</div>{{end}}
+    {{template "images" .Result.Images}}
+</div>
+{{end}}
+{{end}}
+
+{{define "tool_result"}}
+{{if .HTML}}<div class="transcript-text markdown-body">{{.HTML}}</div>{{end}}
+{{template "images" .Images}}
+{{end}}
+
+{{define "images"}}{{range .}}<div class="transcript-image"><img src="data:{{.MediaType}};base64,{{.Data}}" alt="Tool result image"></div>{{end}}{{end}}

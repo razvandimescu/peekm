@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const [page, out] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -31,7 +31,9 @@ try {
     if (msg.method !== 'Fetch.requestPaused') return;
     const { pathname } = new URL(msg.params.request.url);
     const font = pathname.match(/^\/assets\/fonts\/([\w-]+\.woff2)$/);
+    const block = pathname.match(/^\/transcript\/body\/[\w-]+\/(\w+)$/);
     const [body, type] = pathname === '/transcript' ? [html, 'text/html; charset=utf-8']
+      : block ? [readFileSync(join(dirname(page), `${block[1]}.html`)), 'text/html; charset=utf-8']
       : font ? [readFileSync(join('theme', 'fonts', font[1])), 'font/woff2'] : [Buffer.alloc(0), 'text/plain'];
     send('Fetch.fulfillRequest', {
       requestId: msg.params.requestId, responseCode: body.length ? 200 : 404,
@@ -61,7 +63,7 @@ try {
     })`,
   });
   if (!opened.result.value) throw new Error('no Edit tool call on the page');
-  await sleep(300);
+  await sleep(600);
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   writeFileSync(out, Buffer.from(shot.data, 'base64'));
   ws.close();

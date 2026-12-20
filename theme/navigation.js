@@ -1294,7 +1294,12 @@ async function refreshTranscript() {
 
     const page = await fetchPage(url).catch(error => console.error('[Transcript] Refresh failed:', error));
     const fresh = page?.getElementById('content');
-    if (!fresh || !content.isConnected) return;
+    if (!fresh) return;
+    const opened = new Map([...content.querySelectorAll('details[open][id]')].map(d => [d.id, d.dataset.body]));
+    await Promise.all([...fresh.querySelectorAll('details[data-body][id]')]
+        .filter(d => opened.has(d.id) && opened.get(d.id) !== d.dataset.body)
+        .map(loadTranscriptBody));
+    if (!content.isConnected) return;
 
     const nearBottom = content.scrollTop + content.clientHeight >= content.scrollHeight - 120;
     const viewTop = content.getBoundingClientRect().top;
@@ -1303,6 +1308,7 @@ async function refreshTranscript() {
     const topBefore = firstVisible?.getBoundingClientRect().top;
 
     patchNode(content, fresh);
+    content.querySelectorAll('details[open][data-body]').forEach(loadTranscriptBody);
     applyThemeToContent(document.documentElement.dataset.colorMode);
     window.renderIdleReadout?.();
 
@@ -1316,6 +1322,7 @@ async function refreshTranscript() {
 
 function patchNode(node, fresh) {
     if (node.isEqualNode(fresh)) return;
+    if (node.dataset?.body && node.dataset.body === fresh.dataset?.body && node.id === fresh.id) return;
     if (node.nodeType !== Node.ELEMENT_NODE || node.nodeName !== fresh.nodeName) {
         node.replaceWith(fresh);
         return;
@@ -1326,6 +1333,26 @@ function patchNode(node, fresh) {
     const next = [...fresh.childNodes];
     [...node.childNodes].forEach((child, i) => next[i] ? patchNode(child, next[i]) : child.remove());
     node.append(...next.slice(node.childNodes.length));
+}
+
+document.addEventListener('toggle', e => {
+    if (e.target.open && e.target.dataset?.body) loadTranscriptBody(e.target);
+}, true);
+
+function loadTranscriptBody(details) {
+    if (details.querySelector(':scope > .transcript-body')) return;
+    details.insertAdjacentHTML('beforeend', '<div class="transcript-body" aria-busy="true">Loading\u2026</div>');
+    const body = details.lastElementChild;
+    return fetch(details.dataset.body)
+        .then(res => res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status)))
+        .then(html => {
+            body.innerHTML = html;
+            body.removeAttribute('aria-busy');
+            applyThemeToContent(document.documentElement.dataset.colorMode);
+        }, error => {
+            body.remove();
+            console.error('[Transcript] Loading a block failed:', error);
+        });
 }
 
 // Live timeline: refresh on SSE session activity so active pulses, last-tool

@@ -2,14 +2,19 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -65,6 +70,7 @@ type contentBlock struct {
 	ToolInputHTML   template.HTML      // structured rendering
 	ItemCount       int                // for context_summary
 	Images          []transcript.Image // for tool_result blocks containing images
+	BodyID          string             // content hash of the body /transcript/body/ serves
 	textChars       int                // raw text size, for turn-level collapse accounting
 	textLines       int
 }
@@ -864,8 +870,8 @@ func fillTranscriptView(data *transcriptTemplateData, path, source, view string)
 		if sess, err = transcript.ParseFile(path); err == nil {
 			data.Changes, err = buildChangesView(path, data.SessionID)
 		}
-	} else {
-		sess, data.Turns, err = parseTranscript(path)
+	} else if sess, data.Turns, err = parseTranscript(path); err == nil {
+		err = stashTranscriptBodies(data.SessionID, data.Turns)
 	}
 	if err != nil {
 		return err
@@ -873,6 +879,88 @@ func fillTranscriptView(data *transcriptTemplateData, path, source, view string)
 	data.Usage = sess.Usage
 	data.Subtitle = transcriptSubtitle(data.SessionID, sess.Turns)
 	return nil
+}
+
+const transcriptBodiesMaxBytes = 64 << 20
+
+// transcriptBodies keeps the rendered bodies of collapsed blocks for recently
+// rendered sessions, so the page carries only summary lines and a body is sent
+// when its block is opened. Bodies are keyed by content hash, so a body URL
+// never changes meaning and browsers can cache it.
+var transcriptBodies = struct {
+	sync.Mutex
+	bySession map[string]map[string]string
+	order     []string // least recently rendered first
+	size      int
+}{bySession: map[string]map[string]string{}}
+
+func stashTranscriptBodies(session string, turns []transcriptTurn) error {
+	bodies, size := map[string]string{}, 0
+	for i := range turns {
+		for j := range turns[i].Blocks {
+			b := &turns[i].Blocks[j]
+			if transcriptBodyTmpl.Lookup(b.Type) == nil {
+				continue
+			}
+			var buf strings.Builder
+			if err := transcriptBodyTmpl.ExecuteTemplate(&buf, b.Type, b); err != nil {
+				return err
+			}
+			sum := sha256.Sum256([]byte(buf.String()))
+			b.BodyID = hex.EncodeToString(sum[:16])
+			if _, seen := bodies[b.BodyID]; !seen {
+				size += buf.Len()
+			}
+			bodies[b.BodyID] = buf.String()
+		}
+	}
+	tb := &transcriptBodies
+	tb.Lock()
+	defer tb.Unlock()
+	dropTranscriptBodies(session)
+	tb.bySession[session] = bodies
+	tb.order = append(tb.order, session)
+	tb.size += size
+	for tb.size > transcriptBodiesMaxBytes && len(tb.order) > 1 {
+		dropTranscriptBodies(tb.order[0])
+	}
+	return nil
+}
+
+// dropTranscriptBodies must be called with transcriptBodies locked.
+func dropTranscriptBodies(session string) {
+	tb := &transcriptBodies
+	for _, body := range tb.bySession[session] {
+		tb.size -= len(body)
+	}
+	delete(tb.bySession, session)
+	tb.order = slices.DeleteFunc(tb.order, func(s string) bool { return s == session })
+}
+
+func transcriptBody(session, id string) (string, bool) {
+	transcriptBodies.Lock()
+	defer transcriptBodies.Unlock()
+	body, ok := transcriptBodies.bySession[session][id]
+	return body, ok
+}
+
+// serveTranscriptBody handles GET /transcript/body/<session>/<id>. A body
+// missing after a restart or an eviction is rendered again from the session.
+func serveTranscriptBody(w http.ResponseWriter, r *http.Request) {
+	session, id, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/transcript/body/"), "/")
+	body, ok := transcriptBody(session, id)
+	if !ok {
+		if path, source := resolveTranscriptPath(session); path != "" && fillTranscriptView(&transcriptTemplateData{SessionID: session}, path, source, "") == nil {
+			body, ok = transcriptBody(session, id)
+		}
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	io.WriteString(w, body)
 }
 
 func transcriptSubtitle(sessionID string, turns []transcript.Turn) string {
