@@ -56,8 +56,7 @@ func setupClaudeCode(args []string) {
 
 	added, err := installClaudeHooks(claudeDir, *hookPort)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "    Error: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error: %v", err)
 	}
 
 	if added > 0 {
@@ -314,8 +313,7 @@ func removeClaudeCodeSetup(settingsPath, hookScriptPath string) {
 
 	settings, hooks, err := loadHooks(settingsPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "    Error parsing settings: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error parsing settings: %v", err)
 	}
 
 	removed := 0
@@ -336,8 +334,7 @@ func removeClaudeCodeSetup(settingsPath, hookScriptPath string) {
 	if removed == 0 {
 		fmt.Println("    No peekm hooks found in settings")
 	} else if err := writeSettings(settingsPath, settings); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error: %v", err)
 	} else {
 		fmt.Printf("    Removed %d hook(s) from settings.json\n", removed)
 	}
@@ -352,8 +349,7 @@ func runInstall(args []string) {
 	homeDir := mustHomeDir()
 	serviceArgs := append(serviceFlags(flag.CommandLine), target)
 	if err := saveServiceArgs(homeDir, serviceArgs); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fatalf("Error: %v", err)
 	}
 	installAutostart(append([]string{serviceBinaryPath(mustExecutable())}, serviceArgs...), homeDir)
 }
@@ -401,6 +397,12 @@ func serviceCommand(binPath, homeDir string) []string {
 	return append([]string{binPath}, args...)
 }
 
+// fatalf prints the message to stderr and exits with status 1.
+func fatalf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	os.Exit(1)
+}
+
 // mustExecutable returns the resolved path of the running peekm binary, or exits.
 func mustExecutable() string {
 	exe, err := os.Executable()
@@ -408,8 +410,7 @@ func mustExecutable() string {
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: cannot determine peekm binary path: %v\n", err)
-		os.Exit(1)
+		fatalf("Error: cannot determine peekm binary path: %v", err)
 	}
 	return exe
 }
@@ -445,8 +446,7 @@ func installAutostart(cmd []string, homeDir string) {
 	case "startup-folder":
 		installStartupFolder(cmd, homeDir)
 	default:
-		fmt.Fprintf(os.Stderr, "Error: unsupported platform (need launchd on macOS, systemd on Linux, or Windows)\n")
-		os.Exit(1)
+		fatalf("Error: unsupported platform (need launchd on macOS, systemd on Linux, or Windows)")
 	}
 }
 
@@ -459,8 +459,7 @@ func removeAutostart(homeDir string) {
 	case "startup-folder":
 		removeStartupFolder(homeDir)
 	default:
-		fmt.Fprintf(os.Stderr, "Error: unsupported platform\n")
-		os.Exit(1)
+		fatalf("Error: unsupported platform")
 	}
 }
 
@@ -487,8 +486,7 @@ func restartAutostart(binPath, homeDir string) bool {
 func mustHomeDir() string {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: cannot determine home directory: %v\n", err)
-		os.Exit(1)
+		fatalf("Error: cannot determine home directory: %v", err)
 	}
 	return homeDir
 }
@@ -558,8 +556,7 @@ func installLaunchd(cmd []string, homeDir string) {
 	os.MkdirAll(filepath.Dir(logPath), 0755)
 
 	if err := os.WriteFile(plistPath, []byte(plist), 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error writing plist: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error writing plist: %v", err)
 	}
 	fmt.Printf("    Created %s\n", plistPath)
 
@@ -632,23 +629,19 @@ func installSystemd(cmd []string, homeDir string) {
 	os.MkdirAll(unitDir, 0755)
 
 	if err := os.WriteFile(unitPath, []byte(unit), 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error writing unit file: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error writing unit file: %v", err)
 	}
 	fmt.Printf("    Created %s\n", unitPath)
 
 	if err := runCommand("systemctl", "--user", "daemon-reload"); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error reloading systemd: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error reloading systemd: %v", err)
 	}
 	if err := runCommand("systemctl", "--user", "enable", systemdUnit); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error enabling service: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error enabling service: %v", err)
 	}
 	// restart, not start: a running service must pick up a new command line.
 	if err := runCommand("systemctl", "--user", "restart", systemdUnit); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error starting service: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error starting service: %v", err)
 	}
 	fmt.Println("    Service enabled and started")
 	fmt.Println("    Logs: journalctl --user -u peekm -f")
@@ -700,8 +693,7 @@ func installStartupFolder(cmd []string, homeDir string) {
 	os.MkdirAll(filepath.Join(homeDir, ".peekm"), 0755)
 
 	if err := os.WriteFile(vbsPath, []byte(vbs), 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "    Error writing startup script: %v\n", err)
-		os.Exit(1)
+		fatalf("    Error writing startup script: %v", err)
 	}
 	fmt.Printf("    Created %s\n", vbsPath)
 	fmt.Printf("    Logs: %s\n", logPath)

@@ -3,14 +3,17 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -723,15 +726,8 @@ func buildFileRows(a *projectAccum, dayStr string) []standupFile {
 
 // toolMix renders a file's tool usage as "Edit, Write", dominant tool first.
 func toolMix(tools map[string]int) string {
-	names := make([]string, 0, len(tools))
-	for name := range tools {
-		names = append(names, name)
-	}
-	sort.Slice(names, func(i, j int) bool {
-		if tools[names[i]] != tools[names[j]] {
-			return tools[names[i]] > tools[names[j]]
-		}
-		return names[i] < names[j]
+	names := slices.SortedFunc(maps.Keys(tools), func(a, b string) int {
+		return cmp.Or(cmp.Compare(tools[b], tools[a]), strings.Compare(a, b))
 	})
 	return strings.Join(names, ", ")
 }

@@ -66,7 +66,7 @@ func serveMemory(w http.ResponseWriter, r *http.Request) {
 	projectsDir := claudeProjectsDir()
 	urlBase := currentBrowseDir()
 	projects := groupMemoryByProject(memFiles, projectsDir, projectIndex)
-	treeHTML := buildMemoryTreeHTML(projects, urlBase, "")
+	treeHTML := buildMemoryTreeHTML(projects, urlBase)
 	now := time.Now()
 	var cards []memoryProjectCard
 	for _, p := range projects {
@@ -360,7 +360,7 @@ func groupMemoryByProject(files []string, baseDir string, projectIndex map[strin
 
 // buildMemoryTreeHTML builds a two-level tree: decoded project names → memory files.
 // Accepts pre-grouped projects to avoid redundant groupMemoryByProject calls.
-func buildMemoryTreeHTML(projects []*memoryProject, urlBaseDir, activeFile string) string {
+func buildMemoryTreeHTML(projects []*memoryProject, urlBaseDir string) string {
 	if len(projects) == 0 {
 		return ""
 	}
@@ -368,19 +368,11 @@ func buildMemoryTreeHTML(projects []*memoryProject, urlBaseDir, activeFile strin
 	var buf bytes.Buffer
 	for _, g := range projects {
 		projNode := &fileNode{name: g.decoded, path: g.encoded, isDir: true}
-		hasActive := false
 		for _, f := range g.files {
 			relPath := tildeRelPath(f.path, urlBaseDir)
 			projNode.children = append(projNode.children, &fileNode{name: filepath.Base(f.path), path: relPath})
-			if f.path == activeFile {
-				hasActive = true
-			}
 		}
-		depth := 1
-		if hasActive {
-			depth = 0
-		}
-		generateTreeHTMLRecursive(projNode, "", false, false, depth, false, &buf)
+		generateTreeHTMLRecursive(projNode, 1, &buf)
 	}
 
 	return buf.String()

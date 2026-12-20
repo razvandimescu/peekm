@@ -9,8 +9,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -128,11 +130,7 @@ func piExtensionPath(agentDir string) string {
 // piToolNamesTS renders transcript.PiToolNames as a TS record body, keeping
 // the extension's tool naming derived from the one canonical map.
 func piToolNamesTS() string {
-	names := make([]string, 0, len(transcript.PiToolNames))
-	for name := range transcript.PiToolNames {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(transcript.PiToolNames))
 	pairs := make([]string, len(names))
 	for i, name := range names {
 		pairs[i] = fmt.Sprintf("%s: %q", name, transcript.PiToolNames[name])
@@ -189,27 +187,23 @@ func setupPi(args []string) {
 
 	agentDir := piAgentDir()
 	if agentDir == "" {
-		fmt.Fprintln(os.Stderr, "Error: cannot determine home directory")
-		os.Exit(1)
+		fatalf("Error: cannot determine home directory")
 	}
 	extPath := piExtensionPath(agentDir)
 
 	if *remove {
 		if err := os.Remove(extPath); err != nil && !os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fatalf("Error: %v", err)
 		}
 		fmt.Printf("Removed %s\n", extPath)
 		return
 	}
 
 	if _, err := os.Stat(agentDir); os.IsNotExist(err) {
-		fmt.Fprintln(os.Stderr, "Error: pi not found (~/.pi/agent missing)")
-		os.Exit(1)
+		fatalf("Error: pi not found (~/.pi/agent missing)")
 	}
 	if _, err := installPiExtension(agentDir, *hookPort); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fatalf("Error: %v", err)
 	}
 	fmt.Printf("Installed %s\nRestart pi to activate.\n", extPath)
 }

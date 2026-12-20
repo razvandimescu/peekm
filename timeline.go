@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -487,12 +489,7 @@ func groupEventsBySession(events []SessionEvent, baseDir string) []timelineSessi
 		s.FileCount = len(sb.files)
 		s.Duration = formatSessionDuration(s.newestTime.Sub(s.oldestTime))
 
-		toolNames := make([]string, 0, len(sb.tools))
-		for t := range sb.tools {
-			toolNames = append(toolNames, t)
-		}
-		sort.Strings(toolNames)
-		s.Tools = toolNames
+		s.Tools = slices.Sorted(maps.Keys(sb.tools))
 		s.Ribbon = buildRibbon(s.Events)
 
 		sessions = append(sessions, *s)
@@ -636,13 +633,8 @@ func computeSessionStats(events []SessionEvent) *sessionStats {
 	durStr := formatSessionDuration(latest.Sub(earliest))
 
 	// Format tool breakdown: "Edit: 14, Write: 3"
-	var toolNames []string
-	for t := range tools {
-		toolNames = append(toolNames, t)
-	}
-	sort.Strings(toolNames)
 	var toolParts []string
-	for _, t := range toolNames {
+	for _, t := range slices.Sorted(maps.Keys(tools)) {
 		toolParts = append(toolParts, fmt.Sprintf("%s: %d", t, tools[t]))
 	}
 
