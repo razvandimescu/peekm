@@ -588,14 +588,14 @@ func (m *watcherManager) collectDirectories(rootDir string, limit int) []string 
 		entries[filepath.Dir(path)]++
 
 		// Security: Skip symlinks outside $HOME
-		info, resolveErr := validateSymlinkSecurity(path, info, homeDir)
+		target, resolveErr := validateSymlinkSecurity(path, info, homeDir)
 		if resolveErr != nil {
 			return nil
 		}
 
-		if info.IsDir() {
-			if path != rootDir && isExcludedDir(path, info) {
-				return filepath.SkipDir
+		if target.IsDir() {
+			if path != rootDir && isExcludedDir(path, target) {
+				return skipDir(info)
 			}
 			dirsToWatch = append(dirsToWatch, path)
 		}
@@ -898,6 +898,15 @@ func validateSymlinkSecurity(path string, info os.FileInfo, homeDir string) (os.
 		return nil, err
 	}
 	return resolvedInfo, nil
+}
+
+// skipDir skips the directory at a filepath.Walk entry. Walk never descends
+// into a symlink, and SkipDir on a non-directory entry skips its siblings.
+func skipDir(entry os.FileInfo) error {
+	if entry.Mode()&os.ModeSymlink != 0 {
+		return nil
+	}
+	return filepath.SkipDir
 }
 
 // isPartialRequest detects if the request is an AJAX/fetch request for partial content
@@ -1721,13 +1730,13 @@ func handleDirCreated(watcher *fsnotify.Watcher, dirPath string) {
 		if err != nil {
 			return nil
 		}
-		info, resolveErr := validateSymlinkSecurity(path, info, homeDir)
+		target, resolveErr := validateSymlinkSecurity(path, info, homeDir)
 		if resolveErr != nil {
 			return nil
 		}
-		if info.IsDir() {
-			if isExcludedDir(path, info) {
-				return filepath.SkipDir
+		if target.IsDir() {
+			if isExcludedDir(path, target) {
+				return skipDir(info)
 			}
 			if err := watcher.Add(path); err != nil {
 				log.Printf("Warning: Cannot watch new directory %s: %v", path, err)
@@ -2994,24 +3003,23 @@ func collectMarkdownFilesWalk(walkDir, homeDir string, visited map[string]bool, 
 			return nil
 		}
 
-		isSymlink := info.Mode()&os.ModeSymlink != 0
 		// Security: Skip symlinks that point outside $HOME
-		info, resolveErr := validateSymlinkSecurity(path, info, homeDir)
+		target, resolveErr := validateSymlinkSecurity(path, info, homeDir)
 		if resolveErr != nil {
 			return nil
 		}
 
-		if info.IsDir() {
-			if path != resolved && isExcludedDir(path, info) {
-				return filepath.SkipDir
+		if target.IsDir() {
+			if path != resolved && isExcludedDir(path, target) {
+				return skipDir(info)
 			}
-			if isSymlink && path != resolved {
+			if info.Mode()&os.ModeSymlink != 0 && path != resolved {
 				collectMarkdownFilesWalk(remapPath(resolved, walkDir, path), homeDir, visited, files)
 				return nil
 			}
 		}
 
-		if !info.IsDir() && isCollectableFile(info.Name()) {
+		if !target.IsDir() && isCollectableFile(target.Name()) {
 			*files = append(*files, remapPath(resolved, walkDir, path))
 		}
 

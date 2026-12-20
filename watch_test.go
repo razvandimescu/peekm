@@ -189,6 +189,44 @@ func TestDirCreatedWatchesOnlyIncludedDirs(t *testing.T) {
 	}
 }
 
+// A link to an excluded directory must not hide the entries after it.
+func TestExcludedSymlinkKeepsSiblings(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	setBrowseDir(t, home)
+	proj, sub := filepath.Join(home, "proj"), filepath.Join(home, "proj", "sub")
+	notes := filepath.Join(sub, "notes.md")
+	mustMkdir(t, sub)
+	mustMkdir(t, filepath.Join(home, "node_modules"))
+	mustWrite(t, notes, "# notes")
+	if err := os.Symlink(filepath.Join(home, "node_modules"), filepath.Join(proj, "a-link")); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := collectMarkdownFiles(proj), []string{notes}; !slices.Equal(got, want) {
+		t.Errorf("collectMarkdownFiles = %q, want %q", got, want)
+	}
+	var wm watcherManager
+	if got, want := wm.collectDirectories(proj, 100), []string{proj, sub}; !slices.Equal(got, want) {
+		t.Errorf("collectDirectories = %q, want %q", got, want)
+	}
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { watcher.Close() })
+	t.Cleanup(func() { removeFromWhitelist(notes) })
+	handleDirCreated(watcher, proj)
+	got := watcher.WatchList()
+	slices.Sort(got)
+	if want := []string{proj, sub}; !slices.Equal(got, want) {
+		t.Errorf("handleDirCreated watches %q, want %q", got, want)
+	}
+}
+
 func TestEntryLimitLeavesRoomInBothTables(t *testing.T) {
 	tests := []struct {
 		name                string
