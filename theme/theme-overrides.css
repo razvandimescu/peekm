@@ -1235,11 +1235,18 @@ a.transcript-jump:hover { color: var(--peekm-accent); }
     font-weight: 600;
 }
 .transcript-tool-result summary:hover { background: var(--bgColor-muted); border-radius: 6px 6px 0 0; }
-.transcript-tool-result > .transcript-text {
+.transcript-tool-result .transcript-body > .transcript-text {
     padding: 12px;
     border-top: 1px solid var(--borderColor-default);
     max-height: 600px;
     overflow-y: auto;
+}
+
+.transcript-body { display: contents; }
+.transcript-body[aria-busy="true"] {
+    display: block;
+    padding: 8px 12px;
+    color: var(--fgColor-muted);
 }
 
 /* Images */

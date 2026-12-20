@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"flag"
 	"html"
+	"maps"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,12 +26,15 @@ const (
 // TestSiteDemo renders the demo session through serveTranscript. make hero
 // screenshots that page for the README and peekm.dev.
 func TestSiteDemo(t *testing.T) {
-	page := renderSiteDemo(t)
-	if strings.Contains(page, os.Getenv("HOME")) {
+	page, bodies := renderSiteDemo(t)
+	if strings.Contains(page+strings.Join(slices.Collect(maps.Values(bodies)), ""), os.Getenv("HOME")) {
 		t.Error("demo page shows the test HOME")
 	}
 	if *siteDemoOut != "" {
 		mustWrite(t, *siteDemoOut, page)
+		for url, body := range bodies {
+			mustWrite(t, filepath.Join(filepath.Dir(*siteDemoOut), path.Base(url)+".html"), body)
+		}
 	}
 }
 
@@ -51,7 +57,7 @@ func TestSiteRawLogIsDemoSession(t *testing.T) {
 	}
 }
 
-func renderSiteDemo(t *testing.T) string {
+func renderSiteDemo(t *testing.T) (page string, bodies map[string]string) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +68,12 @@ func renderSiteDemo(t *testing.T) string {
 	mustWrite(t, filepath.Join(store, demoSessionID+".jsonl"), string(readDemoFixture(t, "session.jsonl")))
 	useDemoWorkspace(t, home)
 
-	return strings.ReplaceAll(string(getDemoTranscript(t)), home, demoHome)
+	page = string(getDemoTranscript(t))
+	bodies = fetchTranscriptBodies(t, page)
+	for url, body := range bodies {
+		bodies[url] = strings.ReplaceAll(body, home, demoHome)
+	}
+	return strings.ReplaceAll(page, home, demoHome), bodies
 }
 
 // useDemoWorkspace points the sidebar, edit stats and clock at a fixed demo

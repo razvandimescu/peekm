@@ -79,39 +79,21 @@
                     <div class="transcript-text markdown-body">{{.HTML}}</div>
                     {{end}}
                     {{else if eq .Type "thinking"}}
-                    <details class="transcript-thinking">
+                    <details class="transcript-thinking" data-body="/transcript/body/{{$.SessionID}}/{{.BodyID}}">
                         <summary>Thinking</summary>
-                        <pre class="transcript-thinking-content">{{.Text}}</pre>
                     </details>
                     {{else if eq .Type "tool_use"}}
-                    <details class="transcript-tool"{{if .ToolID}} id="tool-{{.ToolID}}"{{end}}>
+                    <details class="transcript-tool"{{if .ToolID}} id="tool-{{.ToolID}}"{{end}} data-body="/transcript/body/{{$.SessionID}}/{{.BodyID}}">
                         <summary>
                             <span class="transcript-tool-icon">{{toolIcon .ToolName}}</span>
                             {{if .ToolServer}}<span class="transcript-tool-server">{{.ToolServer}}/</span>{{end}}
                             <span class="transcript-tool-name">{{.ToolDisplayName}}</span>
                             {{if .ToolSummary}}<span class="transcript-tool-summary">{{.ToolSummary}}</span>{{end}}
                         </summary>
-                        {{if .ToolInputHTML}}
-                        <div class="transcript-tool-structured">{{.ToolInputHTML}}</div>
-                        {{end}}
-                        {{if .ToolInput}}
-                        <details class="transcript-tool-raw">
-                            <summary>Raw</summary>
-                            <pre class="transcript-tool-input">{{.ToolInput}}</pre>
-                        </details>
-                        {{end}}
-                        {{if .Result}}
-                        <div class="transcript-tool-result-inline">
-                            {{if .Result.HTML}}<div class="transcript-text markdown-body">{{.Result.HTML}}</div>{{end}}
-                            {{range .Result.Images}}<div class="transcript-image"><img src="data:{{.MediaType}};base64,{{.Data}}" loading="lazy" alt="Tool result image"></div>{{end}}
-                        </div>
-                        {{end}}
                     </details>
                     {{else if eq .Type "tool_result"}}
-                    <details class="transcript-tool-result">
+                    <details class="transcript-tool-result" data-body="/transcript/body/{{$.SessionID}}/{{.BodyID}}">
                         <summary>Result{{if .Images}} ({{len .Images}} image{{if gt (len .Images) 1}}s{{end}}){{end}}</summary>
-                        {{if .HTML}}<div class="transcript-text markdown-body">{{.HTML}}</div>{{end}}
-                        {{range .Images}}<div class="transcript-image"><img src="data:{{.MediaType}};base64,{{.Data}}" loading="lazy" alt="Tool result image"></div>{{end}}
                     </details>
                     {{else if eq .Type "context_summary"}}
                     <div class="transcript-context-summary">

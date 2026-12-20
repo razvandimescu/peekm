@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -322,6 +325,9 @@ func TestTranscriptRendersRemoteImagesAsLinks(t *testing.T) {
 	rec := httptest.NewRecorder()
 	serveTranscript(rec, httptest.NewRequest("GET", "/transcript?session="+id, nil))
 	page := rec.Body.String()
+	for _, body := range fetchTranscriptBodies(t, page) {
+		page += body
+	}
 
 	if m := regexp.MustCompile(`<img[^>]*src="(https?:)?//[^"]*"`).FindString(page); m != "" {
 		t.Errorf("transcript loads a remote image: %s", m)
@@ -337,4 +343,54 @@ func TestTranscriptRendersRemoteImagesAsLinks(t *testing.T) {
 			t.Errorf("transcript lacks %s", want)
 		}
 	}
+}
+
+func TestTranscriptSendsBlockBodiesWhenOpened(t *testing.T) {
+	page, bodies := renderSiteDemo(t)
+	const thought = "The list handler returns everything at once"
+	if strings.Contains(page, thought) || !strings.Contains(strings.Join(slices.Collect(maps.Values(bodies)), ""), thought) {
+		t.Error("the thinking text is in the page, not in its body")
+	}
+	transcriptBodies.bySession, transcriptBodies.order, transcriptBodies.size = map[string]map[string]string{}, nil, 0
+	fetchTranscriptBodies(t, page)
+	rec := httptest.NewRecorder()
+	serveTranscriptBody(rec, httptest.NewRequest("GET", "/transcript/body/"+demoSessionID+"/0", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown body: status %d, want 404", rec.Code)
+	}
+}
+
+func TestTranscriptBodiesCountRepeatedBodiesOnce(t *testing.T) {
+	turns := []transcriptTurn{{Blocks: []contentBlock{{Type: "thinking", Text: "same"}, {Type: "thinking", Text: "same"}}}}
+	for range 3 {
+		if err := stashTranscriptBodies("repeated", turns); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := 0
+	for _, bodies := range transcriptBodies.bySession {
+		for _, body := range bodies {
+			held += len(body)
+		}
+	}
+	if transcriptBodies.size != held {
+		t.Errorf("cache counts %d bytes, holds %d", transcriptBodies.size, held)
+	}
+}
+
+var dataBodyRe = regexp.MustCompile(`data-body="(/transcript/body/[^"]+)"`)
+
+// fetchTranscriptBodies returns each collapsed block body the page links to.
+func fetchTranscriptBodies(t *testing.T, page string) map[string]string {
+	t.Helper()
+	bodies := map[string]string{}
+	for _, m := range dataBodyRe.FindAllStringSubmatch(page, -1) {
+		rec := httptest.NewRecorder()
+		serveTranscriptBody(rec, httptest.NewRequest("GET", m[1], nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: status %d", m[1], rec.Code)
+		}
+		bodies[m[1]] = rec.Body.String()
+	}
+	return bodies
 }

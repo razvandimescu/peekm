@@ -121,6 +121,7 @@ var (
 	memoryPartialTmpl      *template.Template
 	transcriptTmpl         *template.Template
 	transcriptPartialTmpl  *template.Template
+	transcriptBodyTmpl     *template.Template
 	standupTmpl            *template.Template
 	standupPartialTmpl     *template.Template
 	todayTmpl              *template.Template
@@ -878,6 +879,7 @@ func registerRoutes() {
 	http.HandleFunc("/timeline", localOnly(withRecovery(serveTimeline)))
 	http.HandleFunc("/memory", localOnly(withRecovery(serveMemory)))
 	http.HandleFunc("/transcript", localOnly(withRecovery(serveTranscript)))
+	http.HandleFunc("/transcript/body/", localOnly(withRecovery(serveTranscriptBody)))
 	http.HandleFunc("/transcript/reply", localOnly(withRecovery(postOnly(blockTunnel(handleTranscriptReply)))))
 	http.HandleFunc("/standup", localOnly(withRecovery(serveStandup)))
 	http.HandleFunc("/standup/save", localOnly(withRecovery(postOnly(handleStandupSave))))
@@ -1152,6 +1154,7 @@ func init() {
 	}
 	timelineTmpl, timelinePartialTmpl = pagePair("timeline")
 	transcriptTmpl, transcriptPartialTmpl = pagePair("transcript")
+	transcriptBodyTmpl = template.Must(template.New("transcript-body").Funcs(funcMap).Parse(mustReadThemeFile("theme/transcript-body.html")))
 	standupTmpl, standupPartialTmpl = pagePair("standup")
 	todayTmpl, todayPartialTmpl = pagePair("today")
 	memoryTmpl, memoryPartialTmpl = pagePair("memory")
