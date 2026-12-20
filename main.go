@@ -2490,11 +2490,6 @@ func applyMoveState(oldPath, newPath string, isDir bool) {
 		delete(pinnedDirs, oldPath)
 		pinnedDirs[newPath] = true
 	}
-	if currentFile == oldPath {
-		currentFile = newPath
-	} else if isDir && isSubpath(currentFile, oldPath) {
-		currentFile = filepath.Join(newPath, currentFile[len(oldPath):])
-	}
 }
 
 // isListableTarget reports whether path, after symlinks, stays inside $HOME

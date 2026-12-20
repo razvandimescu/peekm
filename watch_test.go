@@ -67,6 +67,35 @@ func TestOpenFileWatchSurvivesSaves(t *testing.T) {
 	}
 }
 
+// After the open file moves, opening it at its new path must watch that path.
+func TestMovedOpenFileStillReloads(t *testing.T) {
+	dir := t.TempDir()
+	setBrowseDir(t, dir)
+	oldPath, newPath := filepath.Join(dir, "plan.md"), filepath.Join(dir, "done", "plan.md")
+	mustWrite(t, oldPath, "a\n")
+	mustMkdir(t, filepath.Dir(newPath))
+	ch := sseClient(t)
+	t.Cleanup(func() {
+		fileWatcher.close()
+		fileMutex.Lock()
+		currentFile = ""
+		fileMutex.Unlock()
+	})
+
+	watchOpenFile(oldPath)
+	if err := os.Rename(oldPath, newPath); err != nil {
+		t.Fatal(err)
+	}
+	applyMoveState(oldPath, newPath, false)
+	watchOpenFile(newPath)
+
+	mustWrite(t, newPath, "b\n")
+	msgs := collect(ch, 500*time.Millisecond)
+	if !slices.ContainsFunc(msgs, func(m string) bool { return strings.Contains(m, `"path":"done/plan.md"`) }) {
+		t.Fatalf("got %q, want file_modified for done/plan.md", msgs)
+	}
+}
+
 // The tree watcher must not report a save as the file being removed and
 // added again; a real delete still is one.
 func TestDirWatchIgnoresSaves(t *testing.T) {
