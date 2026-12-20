@@ -2393,7 +2393,7 @@
     <script>{{.DownloadMenuJS}}</script>
     <script>
         window.renderMermaid = function() {
-            renderMermaidDiagrams(() => window.matchMedia('(prefers-color-scheme: dark)').matches, '/assets/vendor/mermaid.min.js');
+            renderMermaidDiagrams(isDarkMode, '/assets/vendor/mermaid.min.js');
         };
         document.addEventListener('DOMContentLoaded', window.renderMermaid);
     </script>
