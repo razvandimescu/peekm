@@ -10,7 +10,7 @@
                     <code class="session-info-value session-id-value">{{.SessionData.SessionID}}</code>
                     <button
                         class="session-copy-button"
-                        onclick="copyToClipboard('{{.SessionData.SessionID}}')"
+                        onclick="copyWithFeedback(this, '{{.SessionData.SessionID}}')"
                         aria-label="Copy session ID"
                         title="Copy session ID"
                     >

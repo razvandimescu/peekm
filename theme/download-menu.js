@@ -96,11 +96,40 @@
         }
     }
 
-    function escapeHtml(s) {
+    window.escapeHtml = function(s) {
         return String(s).replace(/[&<>"']/g, function(c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
-    }
+    };
+
+    // navigator.clipboard only exists in secure contexts (HTTPS/localhost);
+    // over plain HTTP (e.g. a tailnet IP) fall back to execCommand.
+    window.copyText = function(text, done) {
+        function fallback() {
+            var t = document.createElement('textarea');
+            t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+            document.body.appendChild(t); t.select();
+            try { document.execCommand('copy'); done(); } catch (e) {}
+            t.remove();
+        }
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
+        else fallback();
+    };
+
+    window.copyWithFeedback = function(btn, text, label) {
+        copyText(text, function() {
+            if (label) {
+                label.dataset.label = label.dataset.label || label.textContent;
+                label.textContent = 'Copied!';
+            }
+            btn.classList.add('copied');
+            clearTimeout(btn.copiedTimer);
+            btn.copiedTimer = setTimeout(function() {
+                btn.classList.remove('copied');
+                if (label) label.textContent = label.dataset.label;
+            }, 1500);
+        });
+    };
 
     async function buildDocxBlob(src, fileName, vendorBase) {
         await waitForMermaid(src);

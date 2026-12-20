@@ -28,29 +28,24 @@ function setTimelineFilter(filter) {
     sessionStorage.setItem('peekm_timeline_filter', filter);
 }
 
-// Transcript image lightbox (event delegation — safe to call multiple times)
-var _lightboxInitialized = false;
-function initTranscriptLightbox() {
-    if (_lightboxInitialized) return;
-    _lightboxInitialized = true;
-    document.addEventListener('click', function(e) {
-        var img = e.target.closest('.transcript-image img');
-        if (img) {
-            var lb = document.getElementById('transcript-lightbox');
-            if (lb) { lb.querySelector('img').src = img.src; lb.hidden = false; }
-        }
-    });
-    document.addEventListener('click', function(e) {
-        var lb = e.target.closest('.transcript-lightbox');
-        if (lb) lb.hidden = true;
-    });
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            var lb = document.getElementById('transcript-lightbox');
-            if (lb && !lb.hidden) lb.hidden = true;
-        }
-    });
-}
+// Transcript image lightbox and reply shortcut (event delegation survives SPA swaps)
+document.addEventListener('click', function(e) {
+    var lb = document.getElementById('transcript-lightbox');
+    if (!lb) return;
+    var img = e.target.closest('.transcript-image img');
+    if (img) { lb.querySelector('img').src = img.src; lb.hidden = false; }
+    else if (e.target.closest('.transcript-lightbox')) lb.hidden = true;
+});
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        var lb = document.getElementById('transcript-lightbox');
+        if (lb && !lb.hidden) lb.hidden = true;
+    }
+    if (e.target.id === 'reply-input' && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        submitReply();
+    }
+});
 
 // Restore timeline filter from sessionStorage on page load
 function restoreTimelineFilter() {
@@ -61,14 +56,12 @@ function restoreTimelineFilter() {
 // Connect to SSE and maintain persistent connection
 function connectSSE() {
     if (eventSource && eventSource.readyState !== EventSource.CLOSED) {
-        console.log('[SSE] Already connected');
         return;
     }
 
     eventSource = new EventSource('/events');
 
     eventSource.onopen = function() {
-        console.log('[SSE] Connected');
         reconnectAttempts = 0;
 
         // Show connected state immediately
@@ -79,63 +72,48 @@ function connectSSE() {
     };
 
     eventSource.onmessage = function(event) {
-        console.log('[SSE] Received message:', event.data);
+        const data = JSON.parse(event.data);
 
-        // Try to parse as JSON for typed messages
-        try {
-            const data = JSON.parse(event.data);
-            console.log('[SSE] Parsed data:', data);
+        if (data.type === 'file_added') {
+            showToast(`New file: ${data.path}`, data.path, data.session);
+            // Debounced refresh from server (batches rapid updates)
+            scheduleTreeRefresh();
+        } else if (data.type === 'files_added') {
+            // Bulk write: one toast; the debounced refresh brings the batch in.
+            showToast(`${data.count} files added: ${data.path}`);
+            scheduleTreeRefresh();
+        } else if (data.type === 'file_removed') {
+            // Optimistic update: remove immediately
+            removeFileFromTree(data.path);
+            // Self-healing: debounced refresh from server
+            scheduleTreeRefresh();
+        } else if (data.type === 'file_modified') {
+            // Viewing this file or its preview (at /view/ or as the default file at /): refresh in place
+            const content = document.getElementById('content');
+            if (content && ['file', 'preview'].includes(content.dataset.view) && getCurrentFilePath() === '/' + data.path) {
+                reloadContent();
 
-            if (data.type === 'file_added') {
-                console.log('[SSE] Handling file_added for:', data.path);
-                showToast(`New file: ${data.path}`, data.path, data.session);
-                // Debounced refresh from server (batches rapid updates)
-                scheduleTreeRefresh();
-            } else if (data.type === 'files_added') {
-                // Bulk write: one toast; the debounced refresh brings the batch in.
-                showToast(`${data.count} files added: ${data.path}`);
-                scheduleTreeRefresh();
-            } else if (data.type === 'file_removed') {
-                console.log('[SSE] Handling file_removed for:', data.path);
-                // Optimistic update: remove immediately
-                removeFileFromTree(data.path);
-                // Self-healing: debounced refresh from server
-                scheduleTreeRefresh();
-            } else if (data.type === 'file_modified') {
-                console.log('[SSE] Handling file_modified for:', data.path);
-
-                // Viewing this file or its preview (at /view/ or as the default file at /): refresh in place
-                const content = document.getElementById('content');
-                if (content && ['file', 'preview'].includes(content.dataset.view) && getCurrentFilePath() === '/' + data.path) {
-                    console.log('[SSE] Auto-refreshing current page');
-                    reloadContent();
-
-                    // Show notification if modified by Claude Code session
-                    if (data.planTitle) {
-                        showToast(`Plan updated: ${data.planTitle}`, data.path, data.session);
-                    } else if (data.session) {
-                        showToast(`Updated by Claude: ${data.path}`, data.path, data.session);
-                    }
-                } else {
-                    fileModifiedToast(data);
+                // Show notification if modified by Claude Code session
+                if (data.planTitle) {
+                    showToast(`Plan updated: ${data.planTitle}`, data.path, data.session);
+                } else if (data.session) {
+                    showToast(`Updated by Claude: ${data.path}`, data.path, data.session);
                 }
-            } else if (data.type === 'day_modified') {
-                scheduleTodayRefresh(data.path);
-            } else if (data.type === 'session_activity') {
-                scheduleTranscriptRefresh(data.session);
-                scheduleTimelineRefresh();
-                if (data.state) notifySessionState(data);
-            } else if (data.type === 'connection_status') {
-                console.log('[SSE] Handling connection_status:', data.count);
-                updateConnectionStatus(data.count);
+            } else {
+                fileModifiedToast(data);
             }
-        } catch (e) {
-            console.log('[SSE] Ignoring non-JSON message:', event.data);
+        } else if (data.type === 'day_modified') {
+            scheduleTodayRefresh(data.path);
+        } else if (data.type === 'session_activity') {
+            scheduleTranscriptRefresh(data.session);
+            scheduleTimelineRefresh();
+            if (data.state) notifySessionState(data);
+        } else if (data.type === 'connection_status') {
+            updateConnectionStatus(data.count);
         }
     };
 
     eventSource.onerror = function(error) {
-        console.log('[SSE] Connection error, reconnecting...');
         eventSource.close();
 
         // Show reconnecting state
@@ -234,8 +212,6 @@ async function navigate(url, addToHistory = true) {
         // On mobile, dismiss the overlay sidebar after navigation so the
         // tapped content becomes visible (standard mobile drawer pattern).
         collapseSidebarOnMobile();
-
-        console.log('[Navigate] Navigated to:', url);
     } catch (error) {
         console.error('[Navigate] Error:', error);
         const errorContent = document.getElementById('content');
@@ -297,32 +273,7 @@ function copyRecap(btn) {
         lines.push('');
         lines.push('Also touched: ' + parts.join(' · '));
     }
-    var text = lines.join('\n');
-
-    var done = function () {
-        btn.classList.add('copied');
-        var orig = btn.textContent;
-        btn.textContent = 'Copied!';
-        setTimeout(function () { btn.classList.remove('copied'); btn.textContent = orig; }, 1600);
-    };
-    copyText(text, done);
-}
-// navigator.clipboard only exists in secure contexts (HTTPS/localhost);
-// over plain HTTP (e.g. a tailnet IP) fall back to execCommand.
-function copyText(text, done) {
-    done = done || function () {};
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(function () { copyFallback(text, done); });
-    } else {
-        copyFallback(text, done);
-    }
-}
-function copyFallback(text, done) {
-    var t = document.createElement('textarea');
-    t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
-    document.body.appendChild(t); t.select();
-    try { document.execCommand('copy'); done(); } catch (e) {}
-    t.remove();
+    copyWithFeedback(btn, lines.join('\n'), btn);
 }
 
 // sendJSON sends body as JSON and resolves to the response; a non-2xx status
@@ -450,19 +401,9 @@ function reinitializeScripts() {
 
         // A swapped-in #content mints a fresh .markdown-body with no data-theme,
         // so a forced theme must be re-stamped onto it (see applyThemeToContent).
-        if (typeof applyThemeToContent === 'function') {
-            applyThemeToContent(localStorage.getItem('theme') || 'auto');
-        }
-
-        // Initialize sidebar (Focus Mode) - works for both views
-        if (typeof initializeSidebar === 'function') {
-            initializeSidebar();
-        }
-
-        // Initialize session info timestamps (if present)
-        if (typeof initializeSessionInfo === 'function') {
-            initializeSessionInfo();
-        }
+        applyThemeToContent(localStorage.getItem('theme') || 'auto');
+        initializeSidebar();
+        initializeSessionInfo();
 
         if (viewType === 'file' || viewType === 'today') {
             initTaskCheckboxes();
@@ -481,26 +422,18 @@ function reinitializeScripts() {
             updateNotifyButton();
         }
 
-        // Initialize transcript lightbox on SPA navigation
+        // Transcript view setup after SPA navigation
         if (viewType === 'transcript') {
-            initTranscriptLightbox();
-            initReplyBox();
             initJumpToEnd(content);
             revealHashTarget();
-            if (typeof window.renderIdleReadout === 'function') {
-                window.renderIdleReadout();
-            }
+            renderIdleReadout();
             if (!location.hash && content.querySelector('.transcript-conversation')) {
                 content.scrollTop = content.scrollHeight;
             }
         }
 
         // Re-render mermaid diagrams after SPA content swap
-        if (typeof window.renderMermaid === 'function') {
-            window.renderMermaid();
-        }
-
-        console.log('[Reinit] Scripts reinitialized for view:', viewType);
+        window.renderMermaid();
     } catch (error) {
         console.error('[Reinit] Error during script initialization:', error);
         // Don't crash - graceful degradation
@@ -527,11 +460,7 @@ function revealHashTarget() {
 function copyStandupPath(e, btn, path) {
     e.preventDefault();
     e.stopPropagation();
-    var done = function() {
-        btn.classList.add('copied');
-        setTimeout(function() { btn.classList.remove('copied'); }, 1200);
-    };
-    copyText(path, done);
+    copyWithFeedback(btn, path);
 }
 
 // Intercept link clicks for SPA navigation
@@ -584,8 +513,6 @@ window.addEventListener('popstate', function(e) {
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', function() {
-    console.log('[SPA] Initializing...');
-
     // Restore standup large-text preference (body persists across SPA swaps)
     try {
         if (localStorage.getItem('peekm_standup_lg') === '1') document.body.classList.add('standup-lg');
@@ -615,8 +542,6 @@ document.addEventListener('DOMContentLoaded', function() {
         setTreeSortCookie('recent');
         if (!document.querySelector('.sidebar-tree .tree-recent')) refreshTree();
     }
-
-    console.log('[SPA] Initialization complete');
 });
 
 // Save state and cleanup on page unload
@@ -626,15 +551,6 @@ window.addEventListener('beforeunload', function() {
         eventSource.close();
     }
 });
-
-// ===== Helper Functions (used by SSE handlers and tree operations) =====
-
-// Escape HTML to prevent XSS
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
 
 // ===== Session state notifications (lifecycle hooks: waiting / done) =====
 
@@ -700,7 +616,6 @@ function updateNotifyButton() {
 // ===== Toast Notification Functions =====
 
 let toastTimeout;
-let toastFilePath = null;
 
 // Batch notification state
 let batchTimer = null;
@@ -786,22 +701,10 @@ function formatBatchMessage(files) {
         hideToast();
     };
 
-    if (count === 2) {
-        // Two files - show both names
-        return {
-            primary: `${count} files updated`,
-            secondary: names.join(', '),
-            icon,
-            href,
-            clickAction
-        };
-    }
-
-    // 3+ files - show preview of first 2
     const preview = names.slice(0, 2).join(', ');
     return {
         primary: `${count} files updated`,
-        secondary: `${preview}, and ${count - 2} more`,
+        secondary: count === 2 ? preview : `${preview}, and ${count - 2} more`,
         icon,
         href,
         clickAction
@@ -864,9 +767,6 @@ function displayBatchedToast() {
     const toast = updateToastDOM(config);
     if (!toast) return; // Error logged in helper
 
-    // Store single file path for navigation
-    toastFilePath = files.length === 1 ? files[0].path : null;
-
     // Show toast - remove any inline display style and use class
     toast.style.display = '';
     // Small delay to ensure DOM updates properly
@@ -893,7 +793,6 @@ function hideToast() {
     if (!toast) return;
 
     toast.classList.remove('show');
-    toastFilePath = null;
 
     // Let CSS handle visibility through opacity and pointer-events
     // No need to set display:none as CSS handles it through pointer-events: none
@@ -942,44 +841,13 @@ function removeFileFromTree(filePath) {
     }
 }
 
-// Expand all parent directories for a given file path
 function expandParentDirectories(filePath) {
-    if (!filePath) return false;
-
-    // Decode URL encoding (handles spaces, unicode, etc.)
-    const decoded = decodeURIComponent(filePath);
-
-    // Parse parent paths: "a/b/c/file.md" → ["a", "a/b", "a/b/c"]
-    const segments = decoded.split('/');
-    if (segments.length <= 1) {
-        // Root-level file, no parents to expand
-        return true;
-    }
-
-    const parentPaths = [];
+    if (!filePath) return;
+    const segments = decodeURIComponent(filePath).split('/');
     for (let i = 1; i < segments.length; i++) {
-        parentPaths.push(segments.slice(0, i).join('/'));
+        const dir = document.querySelector(`.tree-directory[data-path="${CSS.escape(segments.slice(0, i).join('/'))}"]`);
+        if (dir?.dataset.collapsed === 'true') toggleDir(dir);
     }
-
-    let allFound = true;
-    parentPaths.forEach(path => {
-        const selector = `.tree-directory[data-path="${CSS.escape(path)}"]`;
-        const dir = document.querySelector(selector);
-
-        if (!dir) {
-            console.warn(`[expandParents] Parent directory not found: ${path}`);
-            allFound = false;
-            return;
-        }
-
-        // Only expand if currently collapsed
-        if (dir.dataset.collapsed === 'true') {
-            toggleDir(dir);
-        }
-    });
-
-    console.log(`[expandParents] Expanded ${parentPaths.length} parent directories for: ${decoded}`);
-    return allFound;
 }
 
 // Refresh tree from server (self-healing mechanism)
@@ -1030,15 +898,12 @@ async function refreshTree() {
 
         const fileTree = document.querySelector('.sidebar-tree');
         if (!fileTree) {
-            console.log('[refreshTree] No sidebar-tree element found, skipping');
             return;
         }
 
         // 1. Capture scroll position
         const sidebarContent = document.querySelector('.sidebar-content');
         const scrollPos = sidebarContent ? sidebarContent.scrollTop : 0;
-
-        console.log('[refreshTree] Refreshing tree, scroll pos:', scrollPos);
 
         // 2. Fetch fresh tree HTML from server
         const recent = treeSortMode() === 'recent';
@@ -1069,8 +934,6 @@ async function refreshTree() {
         if (sidebarContent) {
             sidebarContent.scrollTop = scrollPos;
         }
-
-        console.log('[refreshTree] Tree refreshed successfully');
     } catch (error) {
         console.error('[refreshTree] Error:', error);
         // Don't crash - graceful degradation
@@ -1079,18 +942,8 @@ async function refreshTree() {
 
 // Schedule tree refresh with debouncing (batches rapid updates)
 function scheduleTreeRefresh() {
-    // Clear any pending refresh
-    if (refreshTreeTimer) {
-        clearTimeout(refreshTreeTimer);
-    }
-
-    // Schedule new refresh after 800ms of inactivity
-    refreshTreeTimer = setTimeout(() => {
-        refreshTree();
-        refreshTreeTimer = null;
-    }, 800);
-
-    console.log('[scheduleTreeRefresh] Tree refresh scheduled');
+    clearTimeout(refreshTreeTimer);
+    refreshTreeTimer = setTimeout(refreshTree, 800);
 }
 
 // Download HTML functionality
@@ -1253,18 +1106,6 @@ async function submitReply() {
     }
 }
 
-function initReplyBox() {
-    var input = document.getElementById('reply-input');
-    if (!input || input.dataset.bound) return;
-    input.dataset.bound = '1';
-    input.addEventListener('keydown', function(e) {
-        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-            e.preventDefault();
-            submitReply();
-        }
-    });
-}
-
 function initJumpToEnd(content) {
     const end = document.getElementById('transcript-bottom');
     if (!end) return;
@@ -1310,7 +1151,7 @@ async function refreshTranscript() {
     patchNode(content, fresh);
     content.querySelectorAll('details[open][data-body]').forEach(loadTranscriptBody);
     applyThemeToContent(document.documentElement.dataset.colorMode);
-    window.renderIdleReadout?.();
+    renderIdleReadout();
 
     if (nearBottom) {
         content.scrollTop = content.scrollHeight;
@@ -1479,7 +1320,6 @@ function saveTreeState() {
         };
 
         localStorage.setItem(storageKey, JSON.stringify(state));
-        console.log('[TreeState] Saved state for', storageKey, ':', state);
     } catch (error) {
         console.error('[TreeState] Failed to save:', error);
     }
@@ -1499,40 +1339,20 @@ function restoreTreeState() {
         const fileTree = document.querySelector('#sidebar-tree .tree');
         if (!fileTree) return;
 
-        console.log('[TreeState] Restoring state for', storageKey, ':', state);
-
         // Restore expanded directories
         const directories = fileTree.querySelectorAll('.tree-directory');
 
         directories.forEach(dir => {
-            // Use data-path attribute for unique identification
-            const path = dir.dataset.path;
-
-            const shouldBeExpanded = state.expandedDirs.includes(path);
-
-            // Check actual visual state by looking at childrenContainer display
-            const treeItem = dir.closest('.tree-item');
-            const childrenContainer = treeItem?.querySelector('.tree-children');
-
-            if (!childrenContainer) return; // No children, skip
-
-            const isCurrentlyCollapsed = childrenContainer.style.display === 'none';
-
-            // Toggle if current state doesn't match desired state
-            if (shouldBeExpanded && isCurrentlyCollapsed) {
-                // Should be expanded but is collapsed - expand it
-                toggleDir(dir);
-            } else if (!shouldBeExpanded && !isCurrentlyCollapsed) {
-                // Should be collapsed but is expanded - collapse it
-                toggleDir(dir);
-            }
+            const childrenContainer = dir.closest('.tree-item')?.querySelector('.tree-children');
+            if (!childrenContainer) return;
+            const isExpanded = childrenContainer.style.display !== 'none';
+            if (state.expandedDirs.includes(dir.dataset.path) !== isExpanded) toggleDir(dir);
         });
 
         // Restore scroll position (after a small delay to ensure DOM is settled)
         if (state.scrollY !== undefined) {
             setTimeout(() => {
                 window.scrollTo(0, state.scrollY);
-                console.log('[TreeState] Restored scroll position:', state.scrollY);
             }, 50);
         }
     } catch (error) {
@@ -1655,8 +1475,6 @@ function toggleSidebar() {
             console.error('[Sidebar] Failed to save state:', error);
         }
     }
-
-    console.log('[Sidebar] Toggled to:', newState);
 }
 
 // Initialize sidebar state from localStorage
@@ -1720,11 +1538,9 @@ function updateBreadcrumb() {
     const segments = relativePath.split('/').filter(s => s.length > 0);
 
     let breadcrumbHTML = '<a href="/">~</a>';
-    let currentPath = homeDir;
 
     for (let i = 1; i < segments.length - 1; i++) {
         const segment = segments[i];
-        currentPath += '/' + segment;
         breadcrumbHTML += ` / <span>${escapeHtml(segment)}</span>`;
     }
 
@@ -1735,8 +1551,6 @@ function updateBreadcrumb() {
     }
 
     breadcrumb.innerHTML = breadcrumbHTML;
-
-    console.log('[Sidebar] Breadcrumb updated');
 }
 
 // Highlight current file in sidebar tree
@@ -1768,7 +1582,6 @@ function highlightCurrentFile() {
                 link.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }, 250);
 
-            console.log('[Sidebar] Highlighted current file');
             break;
         }
     }
@@ -1914,32 +1727,12 @@ function searchFiles(query) {
             });
         }
     }
-
-    console.log(`[Search] Found ${searchResults.length} matches for "${query}"`);
 }
 
 // Navigate to selected file
 function navigateToFile(url) {
-    const searchInput = document.getElementById('file-search');
-    const dropdown = document.getElementById('search-dropdown');
-
-    // Hide dropdown
-    if (dropdown) dropdown.style.display = 'none';
-
-    // Clear search
-    if (searchInput) {
-        searchInput.value = '';
-        searchInput.blur();
-    }
-
-    const clearBtn = document.getElementById('search-clear');
-    if (clearBtn) clearBtn.style.display = 'none';
-
-    searchResults = [];
-    selectedIndex = -1;
-
-    // Navigate using SPA
-    if (url && typeof navigate === 'function') {
+    clearSearch(false);
+    if (url) {
         navigate(url);
     }
 }
@@ -2019,14 +1812,15 @@ function openMobileSearch() {
 }
 
 // Clear search and hide dropdown
-function clearSearch() {
+function clearSearch(keepFocus = true) {
     const searchInput = document.getElementById('file-search');
     const clearBtn = document.getElementById('search-clear');
     const dropdown = document.getElementById('search-dropdown');
 
     if (searchInput) {
         searchInput.value = '';
-        searchInput.focus();
+        if (keepFocus) searchInput.focus();
+        else searchInput.blur();
     }
 
     if (clearBtn) {
@@ -2039,8 +1833,6 @@ function clearSearch() {
 
     searchResults = [];
     selectedIndex = -1;
-
-    console.log('[Search] Cleared');
 }
 
 // Global keyboard shortcut: Cmd/Ctrl+P (VS Code style)
@@ -2071,8 +1863,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Keyboard navigation
         searchInput.addEventListener('keydown', handleSearchKeyboard);
-
-        console.log('[Search] Initialized');
     }
 
     // Close dropdown when clicking outside
