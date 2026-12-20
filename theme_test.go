@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/sha512"
+	"encoding/base64"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +57,16 @@ func TestThemeMermaidIsStrict(t *testing.T) {
 	}
 	if found == 0 {
 		t.Fatal("no mermaid securityLevel in theme/")
+	}
+}
+
+func TestVendoredMermaidMatchesSharedViewPin(t *testing.T) {
+	data, err := themeFS.ReadFile("theme/vendor/mermaid.min.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha512.Sum384(data)
+	if pin := "sha384-" + base64.StdEncoding.EncodeToString(sum[:]); !strings.Contains(themeSources(t)["shared-view.html"], pin) {
+		t.Errorf("shared-view.html does not pin the vendored mermaid (%s)", pin)
 	}
 }
