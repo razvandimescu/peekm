@@ -26,15 +26,14 @@ func themeSources(t *testing.T) map[string]string {
 }
 
 func TestThemeExternalScriptsArePinned(t *testing.T) {
-	scriptRe := regexp.MustCompile(`<script[^>]*\ssrc="https?://[^"]*"[^>]*>`)
-	pinnedRe := regexp.MustCompile(`src="[^"]*@\d+\.\d+\.\d+/[^"]*" integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"`)
+	urlRe := regexp.MustCompile(`https?://[^"'\s]+\.js\b`)
+	pinnedRe := regexp.MustCompile(`src="https?://[^"]*@\d+\.\d+\.\d+/[^"]*" integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"|'https?://[^']*@\d+\.\d+\.\d+/[^']*',\s*'sha384-[A-Za-z0-9+/]{64}'`)
 	found := 0
 	for path, src := range themeSources(t) {
-		for _, tag := range scriptRe.FindAllString(src, -1) {
-			found++
-			if !pinnedRe.MatchString(tag) {
-				t.Errorf("%s: external script lacks an exact version and integrity: %s", path, tag)
-			}
+		urls := urlRe.FindAllString(src, -1)
+		found += len(urls)
+		if pinned := len(pinnedRe.FindAllString(src, -1)); pinned != len(urls) {
+			t.Errorf("%s: %d of %d external scripts lack an exact version and integrity: %v", path, len(urls)-pinned, len(urls), urls)
 		}
 	}
 	if found == 0 {
