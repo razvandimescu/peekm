@@ -47,6 +47,7 @@ try {
       constructor() { setTimeout(() => this.onopen?.()); } addEventListener() {} close() { this.readyState = 2; } };`,
   });
   await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1180, deviceScaleFactor: 2, mobile: false });
+  await send('Emulation.setScrollbarsHidden', { hidden: true });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await send('Page.navigate', { url: 'http://peekm.localhost/transcript' });
   await sleep(1500);
@@ -55,6 +56,7 @@ try {
     expression: `document.fonts.ready.then(() => {
       const edit = [...document.querySelectorAll('#content details')].find((d) => d.querySelector('summary').innerText.includes('Edit'));
       if (edit) edit.open = true;
+      document.getElementById('content').scrollTop = 0;
       return !!edit;
     })`,
   });

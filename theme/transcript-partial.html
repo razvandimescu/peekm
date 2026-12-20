@@ -14,20 +14,17 @@
                 <span>{{.SessionStats.Tools}}</span>{{end}}
             </div>
             {{end}}
-            <div class="transcript-nav">
-                {{if .ChangesTab}}<span class="transcript-tabs">
-                    <a href="/transcript?session={{.SessionID}}"{{if not .Changes}} aria-current="page"{{end}}>Conversation</a>
-                    <a href="/transcript?session={{.SessionID}}&amp;view=changes"{{if .Changes}} aria-current="page"{{end}}>Changes</a>
-                </span>{{end}}
-                <a href="/">Files</a>
-                <a href="/timeline">Timeline</a>
-                {{with .Usage}}<span class="transcript-idle" data-at="{{formatISO .At}}"
-                    data-explain="The next message re-sends about {{formatCompact .ContextTokens}} tokens as fresh input instead of cache reads."></span>{{end}}
-                <span class="transcript-nav-jumps">
-                    <a href="#transcript-top">Top</a>
-                    <a href="#transcript-bottom">End</a>
-                </span>
-            </div>
+        </div>
+        <div class="transcript-nav">
+            {{if .ChangesTab}}<span class="transcript-tabs">
+                <a href="/transcript?session={{.SessionID}}"{{if not .Changes}} aria-current="page"{{end}}>Conversation</a>
+                <a href="/transcript?session={{.SessionID}}&amp;view=changes"{{if .Changes}} aria-current="page"{{end}}>Changes</a>
+            </span>{{end}}
+            <a href="/">Files</a>
+            <a href="/timeline">Timeline</a>
+            {{with .Usage}}<span class="transcript-idle" data-at="{{formatISO .At}}"
+                data-explain="The next message re-sends about {{formatCompact .ContextTokens}} tokens as fresh input instead of cache reads."></span>{{end}}
+            <a class="transcript-nav-top" href="#transcript-top">Top</a>
         </div>
 
         {{if .NotFound}}
@@ -56,7 +53,6 @@
         <div class="transcript-empty"><p>This session made no net file changes.</p></div>
         {{end}}
         {{end}}
-        <div id="transcript-bottom"></div>
         {{else if .Turns}}
         <div class="transcript-conversation">
             {{range $turn := .Turns}}
@@ -134,20 +130,26 @@
             </div>
             {{end}}
         </div>
-        <div id="transcript-bottom"></div>
-        {{if .CanReply}}
-        <div class="transcript-reply" data-session="{{.SessionID}}">
-            <textarea id="reply-input" class="transcript-reply-input" rows="3" placeholder="Reply to this session&hellip;" aria-label="Reply to this session"></textarea>
-            <div class="transcript-reply-actions">
-                <span class="transcript-reply-hint">Continues on a safe branch <span class="transcript-reply-keys"><kbd>&#8984;</kbd><kbd>&#9166;</kbd></span> to send</span>
-                <button id="reply-send" class="transcript-reply-btn" onclick="submitReply()">Send</button>
-            </div>
-        </div>
-        {{end}}
         <div id="transcript-lightbox" class="transcript-lightbox" hidden><img src="" alt=""></div>
         {{else}}
         <div class="transcript-empty">
             <p>This transcript is empty.</p>
+        </div>
+        {{end}}
+
+        {{if or .Changes .Turns}}
+        <div id="transcript-bottom"></div>
+        <div class="transcript-dock">
+            <a class="transcript-jump" href="#transcript-bottom" title="Scroll to the end" aria-label="Scroll to the end"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.03 8.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.47 9.28a.75.75 0 0 1 1.06-1.06l2.97 2.97V3.75a.75.75 0 0 1 1.5 0v7.44l2.97-2.97a.75.75 0 0 1 1.06 0Z"/></svg></a>
+            {{if and .CanReply .Turns}}
+            <div class="transcript-reply" data-session="{{.SessionID}}">
+                <textarea id="reply-input" class="transcript-reply-input" rows="3" placeholder="Reply to this session&hellip;" aria-label="Reply to this session"></textarea>
+                <div class="transcript-reply-actions">
+                    <span class="transcript-reply-hint">Continues on a safe branch <span class="transcript-reply-keys"><kbd>&#8984;</kbd><kbd>&#9166;</kbd></span> to send</span>
+                    <button id="reply-send" class="transcript-reply-btn" onclick="submitReply()">Send</button>
+                </div>
+            </div>
+            {{end}}
         </div>
         {{end}}
     </div>
