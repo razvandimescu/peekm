@@ -104,7 +104,6 @@ func TestDirWatchIgnoresSaves(t *testing.T) {
 	path := filepath.Join(dir, "notes.md")
 	mustWrite(t, path, "- [ ] a\n")
 	addToWhitelist(path)
-	t.Cleanup(func() { removeFromWhitelist(path) })
 	ch := sseClient(t)
 
 	var wm watcherManager
@@ -135,9 +134,7 @@ func TestDirWatchSkipsBadEntries(t *testing.T) {
 	setBrowseDir(t, dir)
 	locked := filepath.Join(dir, "locked")
 	for _, d := range []string{locked, filepath.Join(dir, "sub")} {
-		if err := os.Mkdir(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustMkdir(t, d)
 	}
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
@@ -157,18 +154,13 @@ func TestDirWatchSkipsBadEntries(t *testing.T) {
 
 	path := filepath.Join(dir, "sub", "new.md")
 	mustWrite(t, path, "# new\n")
-	t.Cleanup(func() { removeFromWhitelist(path) })
 	if msgs := collect(ch, 500*time.Millisecond); len(msgs) != 1 || !strings.Contains(msgs[0], `"type":"file_added","path":"sub/new.md"`) {
 		t.Fatalf("got %q, want one file_added for sub/new.md", msgs)
 	}
 }
 
 func TestDirCreatedWatchesOnlyIncludedDirs(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 	setBrowseDir(t, home)
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -263,30 +255,10 @@ func TestCollectDirectoriesStopsAtLimit(t *testing.T) {
 
 // A live reload re-creates a preview's iframe, so its content must be revalidated, never taken from cache.
 func TestPreviewContentIsRevalidated(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
-	}
-	dir, err := os.MkdirTemp(homeDir, "peekm_preview_test")
-	if err != nil {
-		t.Fatalf("cannot create test dir in home: %v", err)
-	}
-	defer os.RemoveAll(dir)
+	dir := tempHome(t)
 	page := filepath.Join(dir, "page.html")
-	if err := os.WriteFile(page, []byte("<p>one</p>"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	resolved, _ := filepath.EvalSymlinks(page)
-
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	browseDir, markdownFiles = dir, []string{resolved}
-	fileMutex.Unlock()
-	defer func() {
-		fileMutex.Lock()
-		browseDir, markdownFiles = oldBrowseDir, oldFiles
-		fileMutex.Unlock()
-	}()
+	mustWrite(t, page, "<p>one</p>")
+	setBrowseDir(t, dir, page)
 
 	rec := httptest.NewRecorder()
 	servePreviewContent(rec, httptest.NewRequest(http.MethodGet, "http://localhost/preview-content/page.html", nil))
@@ -301,34 +273,15 @@ func TestPreviewContentIsRevalidated(t *testing.T) {
 // User HTML and SVG run in an opaque origin: framed with a sandbox and served
 // with a sandbox CSP, added beside any policy already set.
 func TestUserContentIsSandboxed(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
-	}
-	browse, err := os.MkdirTemp(homeDir, "peekm_sandbox_test")
-	if err != nil {
-		t.Fatalf("cannot create test dir in home: %v", err)
-	}
-	defer os.RemoveAll(browse)
-
+	browse := tempHome(t)
 	page := filepath.Join(browse, "page.html")
 	icon := filepath.Join(browse, "icon.svg")
 	mustWrite(t, page, "<p>page</p>")
 	mustWrite(t, icon, "<svg></svg>")
 	mustWrite(t, filepath.Join(browse, "stray.svg"), "<svg></svg>")
 
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	browseDir, markdownFiles = browse, []string{icon, page}
-	fileMutex.Unlock()
-	oldShares := globalShareStore
-	globalShareStore = newShareStore()
-	t.Cleanup(func() {
-		globalShareStore = oldShares
-		fileMutex.Lock()
-		browseDir, markdownFiles = oldBrowseDir, oldFiles
-		fileMutex.Unlock()
-	})
+	setBrowseDir(t, browse, icon, page)
+	freshShareStore(t)
 	pageShare := globalShareStore.create(page, time.Hour).Token
 	iconShare := globalShareStore.create(icon, time.Hour).Token
 
@@ -365,16 +318,7 @@ func TestDefaultHTMLFileRendersAsPreview(t *testing.T) {
 	page := filepath.Join(dir, "page.html")
 	mustWrite(t, page, "<!doctype html><h1>Plan</h1>")
 
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	browseDir, markdownFiles = dir, []string{page}
-	fileMutex.Unlock()
-	t.Cleanup(func() {
-		fileWatcher.close()
-		fileMutex.Lock()
-		browseDir, markdownFiles, currentFile = oldBrowseDir, oldFiles, ""
-		fileMutex.Unlock()
-	})
+	setBrowseDir(t, dir, page)
 
 	rec := httptest.NewRecorder()
 	serveBrowser(rec, httptest.NewRequest(http.MethodGet, "http://localhost/", nil))

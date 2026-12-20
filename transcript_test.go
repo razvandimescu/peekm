@@ -304,12 +304,7 @@ func TestTruncateString(t *testing.T) {
 }
 
 func TestTranscriptRendersRemoteImagesAsLinks(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	withCleanWhitelist(t)
+	home := tempHome(t)
 	setBrowseDir(t, home)
 	const id = "11111111-2222-4333-8444-555555555555"
 	store := filepath.Join(home, ".claude", "projects", "-p")

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,255 +142,69 @@ func TestValidateAndResolvePath(t *testing.T) {
 	}
 }
 
-// TestCollectMarkdownFiles_SymlinkSecurity tests symlink security in file collection
-func TestCollectMarkdownFiles_SymlinkSecurity(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
+// TestCollectMarkdownFiles checks which files a scan lists and in what order:
+// viewable types in any case, no hidden or excluded directories (.claude is
+// allowed), and symlinks followed only inside $HOME, under the link's own path.
+func TestCollectMarkdownFiles(t *testing.T) {
+	tests := []struct {
+		name  string
+		files []string          // relative to $HOME
+		links map[string]string // link -> target, relative to $HOME unless absolute
+		want  []string          // relative to $HOME, in scan order
+	}{
+		{
+			name:  "nested and sorted",
+			files: []string{"ws/zebra.md", "ws/a-b.md", "ws/a/level1.md", "ws/a/b/c/level3.md"},
+			want:  []string{"ws/a-b.md", "ws/a/b/c/level3.md", "ws/a/level1.md", "ws/zebra.md"},
+		},
+		{
+			name:  "viewable types in any case",
+			files: []string{"ws/lower.md", "ws/upper.MD", "ws/mixed.Md", "ws/page.html", "ws/icon.svg", "ws/notes.txt", "ws/skip.go", "ws/photo.jpg"},
+			want:  []string{"ws/icon.svg", "ws/lower.md", "ws/mixed.Md", "ws/notes.txt", "ws/page.html", "ws/upper.MD"},
+		},
+		{
+			name:  "hidden and excluded directories",
+			files: []string{"ws/root.md", "ws/.hidden/secret.md", "ws/.claude/plans/feature.md", "ws/node_modules/lib.md", "ws/vendor/dep.md", "ws/dist/build.md", "ws/docs/doc.md"},
+			want:  []string{"ws/.claude/plans/feature.md", "ws/docs/doc.md", "ws/root.md"},
+		},
+		{
+			name:  "file symlinks only inside home",
+			files: []string{"ws/valid.md", "target.md"},
+			links: map[string]string{"ws/evil.md": "/etc/passwd", "ws/good.md": "target.md"},
+			want:  []string{"ws/good.md", "ws/valid.md"},
+		},
+		{
+			name:  "directory symlink keeps the link path",
+			files: []string{"ws/root.md", "shared/linked.md"},
+			links: map[string]string{"ws/docs": "shared"},
+			want:  []string{"ws/docs/linked.md", "ws/root.md"},
+		},
+		{
+			name:  "symlink cycle",
+			files: []string{"ws/file.md"},
+			links: map[string]string{"ws/loop": "ws"},
+			want:  []string{"ws/file.md"},
+		},
 	}
-
-	// Create test directory in home (required for security checks)
-	testDir := filepath.Join(homeDir, "peekm_test_symlinks")
-	os.Mkdir(testDir, 0755)
-	defer os.RemoveAll(testDir)
-
-	// Create legitimate .md file
-	mdFile := filepath.Join(testDir, "valid.md")
-	os.WriteFile(mdFile, []byte("# Test"), 0644)
-
-	// Create symlink to file outside $HOME
-	evilSymlink := filepath.Join(testDir, "evil.md")
-	os.Symlink("/etc/passwd", evilSymlink)
-
-	// Create symlink to file inside $HOME (should be included)
-	goodTarget := filepath.Join(homeDir, "peekm_test_target.md")
-	os.WriteFile(goodTarget, []byte("# Good"), 0644)
-	defer os.Remove(goodTarget) // outside testDir, needs explicit cleanup
-
-	goodSymlink := filepath.Join(testDir, "good.md")
-	os.Symlink(goodTarget, goodSymlink)
-
-	files := collectMarkdownFiles(testDir)
-
-	// Should include valid.md and good.md, but NOT evil.md
-	if len(files) != 2 {
-		t.Errorf("expected 2 files, got %d: %v", len(files), files)
-	}
-
-	hasValid := false
-	hasGood := false
-	for _, f := range files {
-		if strings.Contains(f, "valid.md") {
-			hasValid = true
-		}
-		if strings.Contains(f, "good.md") {
-			hasGood = true
-		}
-		if strings.Contains(f, "evil.md") {
-			t.Errorf("SECURITY VIOLATION: symlink to /etc/passwd was included: %s", f)
-		}
-	}
-
-	if !hasValid {
-		t.Error("valid.md should be included")
-	}
-	if !hasGood {
-		t.Error("good.md (symlink inside home) should be included")
-	}
-}
-
-// TestCollectMarkdownFiles_HardcodedExclusions tests that hardcoded exclusions are skipped
-func TestCollectMarkdownFiles_HardcodedExclusions(t *testing.T) {
-	testDir := t.TempDir()
-
-	// Create files in various locations
-	os.WriteFile(filepath.Join(testDir, "root.md"), []byte("# Root"), 0644)
-
-	// Hidden directory (.hidden - should be EXCLUDED)
-	os.Mkdir(filepath.Join(testDir, ".hidden"), 0755)
-	os.WriteFile(filepath.Join(testDir, ".hidden", "secret.md"), []byte("# Secret"), 0644)
-
-	// .claude directory (should be INCLUDED - whitelisted for AI workflows)
-	os.Mkdir(filepath.Join(testDir, ".claude"), 0755)
-	os.Mkdir(filepath.Join(testDir, ".claude", "plans"), 0755)
-	os.WriteFile(filepath.Join(testDir, ".claude", "plans", "feature.md"), []byte("# Feature"), 0644)
-
-	// node_modules (should be skipped - hardcoded exclusion)
-	os.Mkdir(filepath.Join(testDir, "node_modules"), 0755)
-	os.WriteFile(filepath.Join(testDir, "node_modules", "lib.md"), []byte("# Lib"), 0644)
-
-	// vendor (should be skipped - hardcoded exclusion)
-	os.Mkdir(filepath.Join(testDir, "vendor"), 0755)
-	os.WriteFile(filepath.Join(testDir, "vendor", "dep.md"), []byte("# Dep"), 0644)
-
-	// dist (should be skipped - hardcoded exclusion)
-	os.Mkdir(filepath.Join(testDir, "dist"), 0755)
-	os.WriteFile(filepath.Join(testDir, "dist", "build.md"), []byte("# Build"), 0644)
-
-	// Regular subdirectory (should be included)
-	os.Mkdir(filepath.Join(testDir, "docs"), 0755)
-	os.WriteFile(filepath.Join(testDir, "docs", "doc.md"), []byte("# Doc"), 0644)
-
-	files := collectMarkdownFiles(testDir)
-
-	if len(files) != 3 {
-		t.Errorf("expected 3 files (root.md, feature.md, doc.md), got %d: %v", len(files), files)
-	}
-
-	// Verify root.md, feature.md, and doc.md are included
-	hasRoot := false
-	hasClaude := false
-	hasDoc := false
-	for _, f := range files {
-		if strings.Contains(f, "root.md") {
-			hasRoot = true
-		}
-		if strings.Contains(f, "feature.md") {
-			hasClaude = true
-		}
-		if strings.Contains(f, "doc.md") {
-			hasDoc = true
-		}
-		// Verify exclusions are NOT included
-		if strings.Contains(f, "secret.md") || strings.Contains(f, "lib.md") ||
-			strings.Contains(f, "dep.md") || strings.Contains(f, "build.md") {
-			t.Errorf("should not include files from excluded dirs: %s", f)
-		}
-	}
-
-	if !hasRoot {
-		t.Error("root.md should be included")
-	}
-	if !hasClaude {
-		t.Error("feature.md from .claude folder should be included (whitelisted)")
-	}
-	if !hasDoc {
-		t.Error("doc.md should be included")
-	}
-}
-
-// TestCollectMarkdownFiles_SortedOutput tests that files are returned sorted
-func TestCollectMarkdownFiles_SortedOutput(t *testing.T) {
-	testDir := t.TempDir()
-
-	// Create files in random order
-	files := []string{"zebra.md", "alpha.md", "beta.md"}
-	for _, f := range files {
-		os.WriteFile(filepath.Join(testDir, f), []byte("# Test"), 0644)
-	}
-
-	result := collectMarkdownFiles(testDir)
-
-	if len(result) != 3 {
-		t.Fatalf("expected 3 files, got %d", len(result))
-	}
-
-	// Verify sorted order
-	for i := 0; i < len(result)-1; i++ {
-		if result[i] > result[i+1] {
-			t.Errorf("files not sorted: %v", result)
-			break
-		}
-	}
-}
-
-// TestCollectMarkdownFiles_NestedStructure tests deep directory hierarchies
-func TestCollectMarkdownFiles_NestedStructure(t *testing.T) {
-	testDir := t.TempDir()
-
-	// Create nested structure
-	os.MkdirAll(filepath.Join(testDir, "a", "b", "c"), 0755)
-	os.WriteFile(filepath.Join(testDir, "root.md"), []byte("# Root"), 0644)
-	os.WriteFile(filepath.Join(testDir, "a", "level1.md"), []byte("# Level1"), 0644)
-	os.WriteFile(filepath.Join(testDir, "a", "b", "level2.md"), []byte("# Level2"), 0644)
-	os.WriteFile(filepath.Join(testDir, "a", "b", "c", "level3.md"), []byte("# Level3"), 0644)
-
-	files := collectMarkdownFiles(testDir)
-
-	if len(files) != 4 {
-		t.Errorf("expected 4 files, got %d: %v", len(files), files)
-	}
-
-	// Verify all levels are found
-	levels := map[string]bool{
-		"root.md":   false,
-		"level1.md": false,
-		"level2.md": false,
-		"level3.md": false,
-	}
-
-	for _, f := range files {
-		for level := range levels {
-			if strings.Contains(f, level) {
-				levels[level] = true
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{}
+			for _, f := range tt.files {
+				files[f] = "x"
 			}
-		}
-	}
-
-	for level, found := range levels {
-		if !found {
-			t.Errorf("%s not found in collected files", level)
-		}
-	}
-}
-
-// TestCollectMarkdownFiles_EmptyDirectory tests empty directory handling
-func TestCollectMarkdownFiles_EmptyDirectory(t *testing.T) {
-	testDir := t.TempDir()
-
-	files := collectMarkdownFiles(testDir)
-
-	if len(files) != 0 {
-		t.Errorf("expected 0 files in empty directory, got %d", len(files))
-	}
-}
-
-// TestCollectMarkdownFiles_OnlyNonMarkdown tests unsupported file types are ignored
-func TestCollectMarkdownFiles_OnlyNonMarkdown(t *testing.T) {
-	testDir := t.TempDir()
-
-	// Create unsupported file types (not .md, .html, .htm, .svg, .txt)
-	os.WriteFile(filepath.Join(testDir, "test.go"), []byte("go"), 0644)
-	os.WriteFile(filepath.Join(testDir, "test.py"), []byte("python"), 0644)
-	os.WriteFile(filepath.Join(testDir, "test.jpg"), []byte("image"), 0644)
-
-	files := collectMarkdownFiles(testDir)
-
-	if len(files) != 0 {
-		t.Errorf("expected 0 files, got %d: %v", len(files), files)
-	}
-}
-
-// TestCollectMarkdownFiles_ShareableTypes tests HTML/SVG/TXT files are collected
-func TestCollectMarkdownFiles_ShareableTypes(t *testing.T) {
-	testDir := t.TempDir()
-
-	os.WriteFile(filepath.Join(testDir, "page.html"), []byte("<html>"), 0644)
-	os.WriteFile(filepath.Join(testDir, "icon.svg"), []byte("<svg>"), 0644)
-	os.WriteFile(filepath.Join(testDir, "notes.txt"), []byte("text"), 0644)
-	os.WriteFile(filepath.Join(testDir, "readme.md"), []byte("# Hi"), 0644)
-	os.WriteFile(filepath.Join(testDir, "skip.go"), []byte("go"), 0644)
-
-	files := collectMarkdownFiles(testDir)
-
-	if len(files) != 4 {
-		t.Errorf("expected 4 files (html+svg+txt+md), got %d: %v", len(files), files)
-	}
-}
-
-// TestCollectMarkdownFiles_CaseInsensitive tests .MD, .md, .Md extensions
-func TestCollectMarkdownFiles_CaseInsensitive(t *testing.T) {
-	testDir := t.TempDir()
-
-	// Create files with different case extensions
-	os.WriteFile(filepath.Join(testDir, "lower.md"), []byte("# Lower"), 0644)
-	os.WriteFile(filepath.Join(testDir, "upper.MD"), []byte("# Upper"), 0644)
-	os.WriteFile(filepath.Join(testDir, "mixed.Md"), []byte("# Mixed"), 0644)
-
-	files := collectMarkdownFiles(testDir)
-
-	if len(files) != 3 {
-		t.Errorf("expected 3 files (case insensitive), got %d: %v", len(files), files)
+			home := writeIgnoreTree(t, files)
+			for link, target := range tt.links {
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(home, target)
+				}
+				if err := os.Symlink(target, filepath.Join(home, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := scanRelative(t, home, filepath.Join(home, "ws")); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -401,44 +216,6 @@ func TestServerHandlerRefusesCrossOriginFraming(t *testing.T) {
 	}
 	if got := rec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
 		t.Errorf("Content-Security-Policy = %q, want frame-ancestors 'self'", got)
-	}
-}
-
-// TestCollectMarkdownFiles_SymlinkDirectory tests that symlinked directories are followed
-func TestCollectMarkdownFiles_SymlinkDirectory(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
-	}
-
-	// Create test structure in $HOME (required for security boundary)
-	rootDir := filepath.Join(homeDir, "peekm_test_symdir")
-	targetDir := filepath.Join(homeDir, "peekm_test_symdir_target")
-	os.MkdirAll(rootDir, 0755)
-	os.MkdirAll(targetDir, 0755)
-	defer os.RemoveAll(rootDir)
-	defer os.RemoveAll(targetDir)
-
-	// File in root
-	os.WriteFile(filepath.Join(rootDir, "root.md"), []byte("# Root"), 0644)
-
-	// Files in target directory
-	os.WriteFile(filepath.Join(targetDir, "linked.md"), []byte("# Linked"), 0644)
-
-	// Symlink directory inside root pointing to target
-	os.Symlink(targetDir, filepath.Join(rootDir, "docs"))
-
-	files := collectMarkdownFiles(rootDir)
-
-	if len(files) != 2 {
-		t.Errorf("expected 2 files (root.md + linked.md via symlink dir), got %d: %v", len(files), files)
-	}
-
-	// Verify paths use symlink prefix, not resolved target
-	for _, f := range files {
-		if strings.Contains(f, "linked.md") && !strings.Contains(f, "docs/linked.md") {
-			t.Errorf("symlinked file should use symlink path, got: %s", f)
-		}
 	}
 }
 
@@ -509,15 +286,7 @@ func TestResolveFilePath_TildeRoundTrip(t *testing.T) {
 	}
 
 	// Set browseDir explicitly so resolveFilePath exercises both branches
-	fileMutex.Lock()
-	oldBrowseDir := browseDir
-	browseDir = filepath.Join(homeDir, "projects", "peekm")
-	fileMutex.Unlock()
-	defer func() {
-		fileMutex.Lock()
-		browseDir = oldBrowseDir
-		fileMutex.Unlock()
-	}()
+	setBrowseDir(t, filepath.Join(homeDir, "projects", "peekm"))
 
 	absPath := filepath.Join(homeDir, ".claude", "plans", "feature.md")
 
@@ -532,15 +301,11 @@ func TestResolveFilePath_TildeRoundTrip(t *testing.T) {
 // /view/ keeps the whitelist check on the requested path, so a symlinked folder
 // works, but the path must resolve inside $HOME to a type the scan lists.
 func TestServeFile_SymlinkTargets(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	outside, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 
 	browse := filepath.Join(home, "projects")
 	plans := filepath.Join(home, ".claude", "plans")
@@ -564,16 +329,7 @@ func TestServeFile_SymlinkTargets(t *testing.T) {
 	}
 
 	files := append(collectMarkdownFiles(browse), notes, filepath.Join(plans, "gone.md"))
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	browseDir, markdownFiles = browse, files
-	fileMutex.Unlock()
-	t.Cleanup(func() {
-		fileWatcher.close()
-		fileMutex.Lock()
-		browseDir, markdownFiles, currentFile = oldBrowseDir, oldFiles, ""
-		fileMutex.Unlock()
-	})
+	setBrowseDir(t, browse, files...)
 
 	tests := []struct {
 		name, path, want string
@@ -652,30 +408,6 @@ func TestEventsForDir_IncludesMemoryFilesOfDirSessions(t *testing.T) {
 
 	if len(events) != 1 || events[0].SessionID != "in" {
 		t.Errorf("expected only the memory event of the session under projectDir, got %+v", events)
-	}
-}
-
-// TestCollectMarkdownFiles_SymlinkCycle tests that circular symlinks don't cause infinite loops
-func TestCollectMarkdownFiles_SymlinkCycle(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
-	}
-
-	rootDir := filepath.Join(homeDir, "peekm_test_cycle")
-	os.MkdirAll(rootDir, 0755)
-	defer os.RemoveAll(rootDir)
-
-	os.WriteFile(filepath.Join(rootDir, "file.md"), []byte("# Test"), 0644)
-
-	// Create circular symlink: rootDir/loop -> rootDir
-	os.Symlink(rootDir, filepath.Join(rootDir, "loop"))
-
-	files := collectMarkdownFiles(rootDir)
-
-	// Should find file.md exactly once, not infinite copies
-	if len(files) != 1 {
-		t.Errorf("expected 1 file (cycle should be detected), got %d: %v", len(files), files)
 	}
 }
 
@@ -808,34 +540,13 @@ func TestLocalOnly_TrustedNetNeedsLocalAddrInside(t *testing.T) {
 // TestHandleOpen verifies the second-invocation handoff endpoint: it must
 // whitelist valid files inside $HOME and reject everything else.
 func TestHandleOpen(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
-	}
-	dir, err := os.MkdirTemp(homeDir, "peekm_open_test")
-	if err != nil {
-		t.Fatalf("cannot create test dir in home: %v", err)
-	}
-	defer os.RemoveAll(dir)
-
+	dir := filepath.Join(tempHome(t), "work")
+	mustMkdir(t, dir)
 	mdPath := filepath.Join(dir, "notes.md")
-	if err := os.WriteFile(mdPath, []byte("# hi"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, mdPath, "# hi")
 	binPath := filepath.Join(dir, "tool.bin")
-	if err := os.WriteFile(binPath, []byte("x"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	browseDir, markdownFiles = dir, nil
-	fileMutex.Unlock()
-	defer func() {
-		fileMutex.Lock()
-		browseDir, markdownFiles = oldBrowseDir, oldFiles
-		fileMutex.Unlock()
-	}()
+	mustWrite(t, binPath, "x")
+	setBrowseDir(t, dir)
 
 	post := func(path string) *httptest.ResponseRecorder {
 		form := "path=" + path
@@ -879,16 +590,7 @@ func TestHandleOpen(t *testing.T) {
 // Asset passthroughs serve only files a scan could reach: no hidden segment
 // (.claude included), no excluded directory, and for shares only beside HTML.
 func TestAssetPassthrough_HiddenAndExcludedDirs(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("cannot get home directory: %v", err)
-	}
-	browse, err := os.MkdirTemp(homeDir, "peekm_asset_test")
-	if err != nil {
-		t.Fatalf("cannot create test dir in home: %v", err)
-	}
-	defer os.RemoveAll(browse)
-
+	browse := filepath.Join(tempHome(t), "work")
 	files := map[string]bool{
 		"img.png":                         true,
 		"app.js":                          true,
@@ -913,18 +615,8 @@ func TestAssetPassthrough_HiddenAndExcludedDirs(t *testing.T) {
 	mustWrite(t, page, "<p>page</p>")
 	mustWrite(t, doc, "# doc")
 
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	browseDir, markdownFiles = browse, []string{doc, page}
-	fileMutex.Unlock()
-	oldShares := globalShareStore
-	globalShareStore = newShareStore()
-	t.Cleanup(func() {
-		globalShareStore = oldShares
-		fileMutex.Lock()
-		browseDir, markdownFiles = oldBrowseDir, oldFiles
-		fileMutex.Unlock()
-	})
+	setBrowseDir(t, browse, doc, page)
+	freshShareStore(t)
 	pageShare := globalShareStore.create(page, time.Hour).Token
 	docShare := globalShareStore.create(doc, time.Hour).Token
 

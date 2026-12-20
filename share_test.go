@@ -101,9 +101,7 @@ func TestSharedViewKeepsAbsolutePathPrivate(t *testing.T) {
 	mustWrite(t, inside, "# Doc\n")
 	mustWrite(t, outside, "# Plan\n")
 	setBrowseDir(t, browse)
-	prevStore := globalShareStore
-	t.Cleanup(func() { globalShareStore = prevStore })
-	globalShareStore = newShareStore()
+	freshShareStore(t)
 
 	for file, want := range map[string]string{inside: `var filePath = 'notes\/doc.md'`, outside: `var filePath = 'plan.md'`} {
 		token := globalShareStore.create(file, time.Hour).Token

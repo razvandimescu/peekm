@@ -10,11 +10,7 @@ import (
 // contents and clears memoized patterns so each case starts clean.
 func writeIgnoreTree(t *testing.T, files map[string]string) string {
 	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 	for rel, content := range files {
 		p := filepath.Join(home, rel)
 		mustMkdir(t, filepath.Dir(p))
@@ -35,7 +31,6 @@ func scanRelative(t *testing.T, home, scanDir string) []string {
 		}
 		rel = append(rel, filepath.ToSlash(r))
 	}
-	slices.Sort(rel)
 	return rel
 }
 

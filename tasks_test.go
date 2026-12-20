@@ -16,15 +16,12 @@ var dataTaskRe = regexp.MustCompile(`data-task="([0-9a-f]{8})"`)
 
 func renderTasks(t *testing.T, src string) (string, []string) {
 	t.Helper()
-	html, err := renderMarkdownBytes([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	html := renderForTest(t, src)
 	var fps []string
-	for _, m := range dataTaskRe.FindAllStringSubmatch(string(html), -1) {
+	for _, m := range dataTaskRe.FindAllStringSubmatch(html, -1) {
 		fps = append(fps, m[1])
 	}
-	return string(html), fps
+	return html, fps
 }
 
 func TestTaskListMarkup(t *testing.T) {
