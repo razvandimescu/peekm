@@ -235,9 +235,7 @@ func TestSliceTranscriptDayMidnight(t *testing.T) {
 		recordLine(day.Add(23*time.Hour+2*time.Minute), "assistant", toolUse("Edit", "/a/x.go")), // in-day
 		recordLine(day.Add(25*time.Hour), "user", `"next day"`),                                  // next day, excluded
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, strings.Join(lines, "\n")+"\n")
 	ds := sliceTranscriptDay(path, "2026-07-20")
 	if ds == nil {
 		t.Fatal("expected a slice for 2026-07-20")
@@ -280,9 +278,7 @@ func TestSliceTranscriptDayTokenDedup(t *testing.T) {
 		usageLine(day.Add(10*time.Minute), "msg_b", 100, 0, 7),
 		recordLine(day.Add(11*time.Minute), "user", `"no usage on user records"`),
 	)
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, strings.Join(lines, "\n")+"\n")
 	ds := sliceTranscriptDay(path, "2026-07-20")
 	if ds == nil {
 		t.Fatal("expected a slice for 2026-07-20")
@@ -324,21 +320,30 @@ func toolUse(name, filePath string) string {
 	return `[{"type":"tool_use","name":"` + name + `","input":{"file_path":"` + filePath + `"}}]`
 }
 
-func TestComputeGitCommitsAuthorAndDepBumps(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
+// gitRepo returns an empty repo in a temp dir and a git runner for it.
+func gitRepo(t *testing.T) (string, func(env []string, args ...string)) {
+	t.Helper()
+	requireTools(t, "git")
 	dir := t.TempDir()
-	day := "2026-07-20"
-	date := "2026-07-20T12:00:00"
-
 	gitRun := func(env []string, args ...string) {
+		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 		cmd.Env = append(os.Environ(), env...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	gitRun(nil, "init", "-q")
+	gitRun(nil, "config", "user.email", "me@example.com")
+	gitRun(nil, "config", "user.name", "Me")
+	return dir, gitRun
+}
+
+func TestComputeGitCommitsAuthorAndDepBumps(t *testing.T) {
+	dir, gitRun := gitRepo(t)
+	day := "2026-07-20"
+	date := "2026-07-20T12:00:00"
+
 	commit := func(msg string) {
 		env := []string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}
 		os.WriteFile(filepath.Join(dir, "f"), []byte(msg), 0644)
@@ -346,9 +351,6 @@ func TestComputeGitCommitsAuthorAndDepBumps(t *testing.T) {
 		gitRun(env, "commit", "-m", msg)
 	}
 
-	gitRun(nil, "init")
-	gitRun(nil, "config", "user.email", "me@example.com")
-	gitRun(nil, "config", "user.name", "Me")
 	commit("feat: a real change")
 	commit("chore(deps): bump goldmark")
 
@@ -399,9 +401,7 @@ func TestBuildFileRowsRanking(t *testing.T) {
 }
 
 func TestBuildFileRowsViewPathBrowseRelative(t *testing.T) {
-	origFiles, origDir := markdownFiles, browseDir
-	markdownFiles, browseDir = []string{"/repo/docs/notes.md"}, "/repo"
-	defer func() { markdownFiles, browseDir = origFiles, origDir }()
+	setBrowseDir(t, "/repo", "/repo/docs/notes.md")
 
 	a := &projectAccum{root: "/repo", files: map[string]*fileStat{
 		"/repo/docs/notes.md": {edits: 2, tools: map[string]int{"Edit": 2}},
@@ -423,34 +423,13 @@ func TestBuildFileRowsViewPathBrowseRelative(t *testing.T) {
 }
 
 func TestDirtyFiles(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
-	dir := t.TempDir()
-	run := func(args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "-q")
-	run("config", "user.email", "t@t")
-	run("config", "user.name", "t")
-	if err := os.WriteFile(filepath.Join(dir, "committed.go"), []byte("a"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	run("add", ".")
-	run("commit", "-q", "-m", "init")
-	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "sub", "dirty.go"), []byte("b"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "committed.go"), []byte("changed"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	dir, gitRun := gitRepo(t)
+	mustWrite(t, filepath.Join(dir, "committed.go"), "a")
+	gitRun(nil, "add", ".")
+	gitRun(nil, "commit", "-q", "-m", "init")
+	mustMkdir(t, filepath.Join(dir, "sub"))
+	mustWrite(t, filepath.Join(dir, "sub", "dirty.go"), "b")
+	mustWrite(t, filepath.Join(dir, "committed.go"), "changed")
 	// The outside-repo path would fail the whole git call if not skipped.
 	dirty := dirtyFiles(dir, []string{"sub/dirty.go", "committed.go", "/outside/repo.md"})
 	if !dirty["sub/dirty.go"] || !dirty["committed.go"] {

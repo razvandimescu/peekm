@@ -13,9 +13,7 @@ import (
 func brewLink(t *testing.T, prefix, ver string) {
 	t.Helper()
 	keg := filepath.Join(prefix, "Cellar", "peekm", ver)
-	if err := os.MkdirAll(filepath.Join(keg, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustMkdir(t, filepath.Join(keg, "bin"))
 	if err := os.WriteFile(filepath.Join(keg, "bin", "peekm"), []byte(ver), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -24,9 +22,7 @@ func brewLink(t *testing.T, prefix, ver string) {
 		filepath.Join(prefix, "opt", "peekm"): filepath.Join("..", "Cellar", "peekm", ver),
 	}
 	for link, target := range links {
-		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustMkdir(t, filepath.Dir(link))
 		os.Remove(link)
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)

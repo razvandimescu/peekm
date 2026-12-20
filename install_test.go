@@ -5,7 +5,6 @@ import (
 	"flag"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -91,33 +90,11 @@ func TestStartupVBSRedirectsThroughCmd(t *testing.T) {
 }
 
 func TestOpenInRunningNavigatesDirectory(t *testing.T) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, err := os.MkdirTemp(homeDir, "peekm_handoff_test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("# hi"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join(tempHome(t), "work")
 	empty := filepath.Join(dir, "empty")
-	if err := os.Mkdir(empty, 0755); err != nil {
-		t.Fatal(err)
-	}
-	dir, _ = filepath.EvalSymlinks(dir)
-
-	fileMutex.Lock()
-	oldBrowseDir, oldFiles := browseDir, markdownFiles
-	fileMutex.Unlock()
-	defer func() {
-		dirWatcher.close()
-		fileMutex.Lock()
-		browseDir, markdownFiles = oldBrowseDir, oldFiles
-		fileMutex.Unlock()
-	}()
+	mustMkdir(t, empty)
+	mustWrite(t, filepath.Join(dir, "notes.md"), "# hi")
+	setBrowseDir(t, "")
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/navigate", handleNavigate)

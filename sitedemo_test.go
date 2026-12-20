@@ -58,11 +58,7 @@ func TestSiteRawLogIsDemoSession(t *testing.T) {
 }
 
 func renderSiteDemo(t *testing.T) (page string, bodies map[string]string) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 	store := filepath.Join(home, ".claude", "projects", "-Users-you-acme-api")
 	mustMkdir(t, store)
 	mustWrite(t, filepath.Join(store, demoSessionID+".jsonl"), string(readDemoFixture(t, "session.jsonl")))
@@ -79,7 +75,6 @@ func renderSiteDemo(t *testing.T) (page string, bodies map[string]string) {
 // useDemoWorkspace points the sidebar, edit stats and clock at a fixed demo
 // home, restoring the globals afterwards.
 func useDemoWorkspace(t *testing.T, home string) {
-	withCleanWhitelist(t)
 	setBrowseDir(t, home)
 	for _, rel := range []string{"acme-api/README.md", "acme-api/docs/pagination.md", "billing-service/README.md", "web-dashboard/README.md"} {
 		path := filepath.Join(home, rel)

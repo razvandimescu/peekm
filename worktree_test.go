@@ -168,17 +168,50 @@ func TestCommonDirPrefix(t *testing.T) {
 	}
 }
 
-func setBrowseDir(t *testing.T, dir string) {
+// setBrowseDir makes dir the browse root with only files whitelisted. Cleanup
+// stops any watcher the test started and restores the previous state.
+func setBrowseDir(t *testing.T, dir string, files ...string) {
 	t.Helper()
 	fileMutex.Lock()
-	prev := browseDir
-	browseDir = dir
+	prevDir, prevFiles := browseDir, markdownFiles
+	browseDir, markdownFiles = dir, files
 	fileMutex.Unlock()
 	t.Cleanup(func() {
+		fileWatcher.close()
+		dirWatcher.close()
 		fileMutex.Lock()
-		browseDir = prev
+		browseDir, markdownFiles, currentFile = prevDir, prevFiles, ""
 		fileMutex.Unlock()
 	})
+}
+
+func freshShareStore(t *testing.T) {
+	t.Helper()
+	prev := globalShareStore
+	globalShareStore = newShareStore()
+	t.Cleanup(func() { globalShareStore = prev })
+}
+
+// tempHome points $HOME at a fresh temp dir, with symlinks resolved so paths
+// compare equal to the resolved ones the code under test produces.
+func tempHome(t *testing.T) string {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	return home
+}
+
+// fakeBin puts an executable script called name first on PATH.
+func fakeBin(t *testing.T, name, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func mustMkdir(t *testing.T, dir string) {

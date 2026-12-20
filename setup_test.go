@@ -66,23 +66,24 @@ func TestInstallAndRemoveClaudeHooks(t *testing.T) {
 	}
 }
 
-// With no peekm listening, every tool hook must still exit 0.
-func TestHookScriptSucceedsWithoutPeekm(t *testing.T) {
-	for _, bin := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skipf("%s not installed", bin)
+func requireTools(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("%s not installed", name)
 		}
 	}
+}
+
+// With no peekm listening, every tool hook must still exit 0.
+func TestHookScriptSucceedsWithoutPeekm(t *testing.T) {
+	requireTools(t, "bash", "jq")
 	dir := t.TempDir()
 	if _, err := installClaudeHooks(dir, 1); err != nil {
 		t.Fatal(err)
 	}
 	// curl exits 7 when it cannot connect
-	fakeBin := t.TempDir()
-	mustWrite(t, filepath.Join(fakeBin, "curl"), "#!/bin/sh\nexit 7\n")
-	if err := os.Chmod(filepath.Join(fakeBin, "curl"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fakeBin(t, "curl", "#!/bin/sh\nexit 7\n")
 
 	for name, input := range map[string]string{
 		"edit":      `{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"/p/a.md"}}`,
@@ -91,7 +92,7 @@ func TestHookScriptSucceedsWithoutPeekm(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cmd := exec.Command("bash", filepath.Join(dir, "peekm-hook.sh"))
 			cmd.Stdin = strings.NewReader(input)
-			cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+fakeBin+":"+os.Getenv("PATH"))
+			cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("script: err=%v output=%q", err, out)
 			}
@@ -102,11 +103,7 @@ func TestHookScriptSucceedsWithoutPeekm(t *testing.T) {
 // The generated script must forward lifecycle hooks as compact state events and
 // print nothing: UserPromptSubmit stdout would become Claude's context.
 func TestHookScriptForwardsLifecycleEvents(t *testing.T) {
-	for _, bin := range []string{"bash", "jq", "curl"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skipf("%s not installed", bin)
-		}
-	}
+	requireTools(t, "bash", "jq", "curl")
 	bodies := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -168,11 +165,7 @@ func TestHookScriptForwardsLifecycleEvents(t *testing.T) {
 }
 
 func TestHookScriptSkipsServersThatAreNotPeekm(t *testing.T) {
-	for _, bin := range []string{"bash", "jq", "curl"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skipf("%s not installed", bin)
-		}
-	}
+	requireTools(t, "bash", "jq", "curl")
 	var posts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -189,15 +182,11 @@ func TestHookScriptSkipsServersThatAreNotPeekm(t *testing.T) {
 		t.Fatal(err)
 	}
 	realCurl, _ := exec.LookPath("curl")
-	fakeBin := t.TempDir()
-	mustWrite(t, filepath.Join(fakeBin, "curl"), "#!/bin/sh\ncase \"$*\" in *:"+portStr+"/*) exec '"+realCurl+"' \"$@\";; esac\nexit 7\n")
-	if err := os.Chmod(filepath.Join(fakeBin, "curl"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fakeBin(t, "curl", "#!/bin/sh\ncase \"$*\" in *:"+portStr+"/*) exec '"+realCurl+"' \"$@\";; esac\nexit 7\n")
 
 	cmd := exec.Command("bash", filepath.Join(dir, "peekm-hook.sh"))
 	cmd.Stdin = strings.NewReader(`{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+fakeBin+":"+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("script: err=%v output=%q", err, out)
 	}

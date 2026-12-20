@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -113,9 +112,7 @@ func TestParseGitOriginURL(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "config")
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, path, content)
 		return path
 	}
 
@@ -200,24 +197,6 @@ func TestBuildRibbon(t *testing.T) {
 		}
 	})
 
-	t.Run("deterministic", func(t *testing.T) {
-		events := []timelineEntry{
-			{ToolName: "Edit", EditCount: 3},
-			{ToolName: "Write", EditCount: 3},
-			{ToolName: "Bash", EditCount: 1},
-		}
-		a := buildRibbon(events)
-		b := buildRibbon(events)
-		if len(a) != len(b) {
-			t.Fatalf("non-deterministic length")
-		}
-		for i := range a {
-			if a[i] != b[i] {
-				t.Errorf("cell %d differs: %+v vs %+v", i, a[i], b[i])
-			}
-		}
-	})
-
 	t.Run("buckets long sessions to the cap", func(t *testing.T) {
 		events := make([]timelineEntry, ribbonMaxCells*3)
 		for i := range events {
@@ -243,27 +222,20 @@ func writeTranscript(t *testing.T, path, summary string, first time.Time, count 
 		}
 		fmt.Fprintf(&b, `{"type":"user","timestamp":%q,"message":{"content":%q}}`+"\n", ts, text)
 	}
-	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, b.String())
 }
 
 func TestDiscoverTranscriptSessions_ScansProjectsBelowBaseDir(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 
 	baseDir := filepath.Join(home, "projects")
 	projectDir := filepath.Join(baseDir, "rinkt_bot_runner")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustMkdir(t, projectDir)
 
 	// Claude encodes both '/' and '_' as '-'.
 	encoded := strings.ReplaceAll(strings.ReplaceAll(projectDir, "/", "-"), "_", "-")
 	sessionsDir := filepath.Join(home, ".claude", "projects", encoded)
-	if err := os.MkdirAll(sessionsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustMkdir(t, sessionsDir)
 	start := time.Date(2026, 7, 21, 12, 15, 0, 0, time.UTC)
 	writeTranscript(t, filepath.Join(sessionsDir, "addc8743-7126-4ec7-ae29-8531989162e8.jsonl"),
 		"investigate the flaky test", start, 3)

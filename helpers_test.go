@@ -140,7 +140,6 @@ func TestFormatTimeAgo(t *testing.T) {
 
 func TestGenerateSmartFoldersNewestFirst(t *testing.T) {
 	dir := t.TempDir()
-	withCleanWhitelist(t)
 	setBrowseDir(t, dir)
 	for _, name := range []string{"a.md", "b.md", "c.md"} {
 		addToWhitelist(filepath.Join(dir, name))
@@ -172,10 +171,8 @@ func TestGenerateSmartFoldersNewestFirst(t *testing.T) {
 }
 
 func TestSmartFoldersSplitMemoryAndNamePlans(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 	project := filepath.Join(home, "proj")
-	withCleanWhitelist(t)
 	setBrowseDir(t, project)
 
 	readme := filepath.Join(project, "README.md")

@@ -10,11 +10,7 @@ import (
 )
 
 func TestServeTranscriptChangesTab(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
+	home := tempHome(t)
 	project := filepath.Join(home, "proj")
 	setBrowseDir(t, project)
 
@@ -64,25 +60,13 @@ func TestServeTranscriptChangesTab(t *testing.T) {
 }
 
 func TestFileRibbonLinksToChanges(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", dir)
+	dir := tempHome(t)
 	page := filepath.Join(dir, "notes.md")
 	mustWrite(t, page, "# Notes\n")
-	withCleanWhitelist(t)
-	setBrowseDir(t, dir)
-	addToWhitelist(page)
+	setBrowseDir(t, dir, page)
 	prevStore := globalSessionStore
 	globalSessionStore = newSessionStore()
-	t.Cleanup(func() {
-		globalSessionStore = prevStore
-		fileWatcher.close()
-		fileMutex.Lock()
-		currentFile = ""
-		fileMutex.Unlock()
-	})
+	t.Cleanup(func() { globalSessionStore = prevStore })
 
 	view := func(source string) string {
 		globalSessionStore.register(page, &SessionEvent{SessionID: "s1", ToolName: "Edit", Src: source, Timestamp: time.Now()})
