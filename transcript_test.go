@@ -255,7 +255,7 @@ func TestLineDiffHTMLCap(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		lines = append(lines, "x")
 	}
-	html := lineDiffHTML("", strings.Join(lines, "\n"), 60)
+	html := lineDiffHTML("", strings.Join(lines, "\n"))
 	if !strings.Contains(html, "40 more lines") {
 		t.Errorf("expected overflow note '40 more lines', got: %s", html)
 	}

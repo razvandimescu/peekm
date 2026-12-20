@@ -99,7 +99,6 @@ type timelineEntry struct {
 	IsViewable bool      // true if file is in the markdown whitelist
 	EditCount  int       // 1 = single event, >1 = aggregated
 	PlanTitle  string    // non-empty for plan files (extracted from content)
-	oldestTime time.Time // unexported, used for time range computation
 	newestTime time.Time // unexported, used for time range computation
 }
 
@@ -170,10 +169,6 @@ func discoverTranscriptSessions(baseDir string, knownSessionIDs map[string]bool)
 	var sessions []timelineSession
 	forEachClaudeStore(baseDir, func(sessionsDir, projectDir string) {
 		sessions = append(sessions, transcriptSessionsIn(sessionsDir, projectDir, knownSessionIDs)...)
-	})
-	// Sort newest first for merge
-	sort.Slice(sessions, func(i, j int) bool {
-		return sessions[i].newestTime.After(sessions[j].newestTime)
 	})
 	return sessions
 }
@@ -356,7 +351,6 @@ func appendOrMergeEntry(sb *sessionBuild, evt SessionEvent, baseDir string) {
 		prev := &sb.session.Events[n-1]
 		if prev.AbsPath == evt.FilePath && prev.ToolName == evt.ToolName {
 			prev.EditCount++
-			prev.oldestTime = evt.Timestamp
 			prev.TimeAgo = formatTimeRange(prev.newestTime, evt.Timestamp)
 			return
 		}
@@ -372,7 +366,6 @@ func appendOrMergeEntry(sb *sessionBuild, evt SessionEvent, baseDir string) {
 		EditCount:  1,
 		PlanTitle:  evt.PlanTitle,
 		newestTime: evt.Timestamp,
-		oldestTime: evt.Timestamp,
 	})
 }
 
@@ -420,13 +413,7 @@ func buildRibbon(events []timelineEntry) []ribbonCell {
 		counts[bi][ribbonToolClass(e.ToolName)] += edits
 		totals[bi] += edits
 	}
-
-	maxTotal := 1
-	for _, t := range totals {
-		if t > maxTotal {
-			maxTotal = t
-		}
-	}
+	maxTotal := slices.Max(totals)
 
 	out := make([]ribbonCell, cells)
 	for i := range out {
@@ -449,9 +436,6 @@ func groupEventsBySession(events []SessionEvent, baseDir string) []timelineSessi
 
 	for _, evt := range events {
 		sid := evt.SessionID
-		if sid == "" {
-			sid = "_unknown"
-		}
 		sb, exists := sessionMap[sid]
 		if !exists {
 			info := transcriptCache[sid]
@@ -465,10 +449,6 @@ func groupEventsBySession(events []SessionEvent, baseDir string) []timelineSessi
 				},
 				files: make(map[string]bool),
 				tools: make(map[string]bool),
-			}
-			if sid == "_unknown" {
-				sb.session.SessionID = "unknown"
-				sb.session.FullSessionID = ""
 			}
 			sessionMap[sid] = sb
 			sessionOrder = append(sessionOrder, sid)
@@ -541,46 +521,21 @@ func markSessionState(s *timelineSession, now time.Time) {
 	}
 }
 
-func buildSessionTimeline(events []SessionEvent, baseDir string, discoverConversations bool) []timelineDayGroup {
-	editSessions := groupEventsBySession(events, baseDir)
-
-	sessions := editSessions
-	if discoverConversations {
-		knownIDs := make(map[string]bool, len(editSessions))
-		for _, s := range editSessions {
-			if s.FullSessionID != "" {
-				knownIDs[s.FullSessionID] = true
-			}
+func buildSessionTimeline(events []SessionEvent, baseDir string) []timelineDayGroup {
+	sessions := groupEventsBySession(events, baseDir)
+	knownIDs := make(map[string]bool, len(sessions))
+	for _, s := range sessions {
+		if s.FullSessionID != "" {
+			knownIDs[s.FullSessionID] = true
 		}
-		convSessions := discoverTranscriptSessions(baseDir, knownIDs)
-		convSessions = mergeSessionsByTime(convSessions, discoverPiSessions(baseDir, knownIDs))
-		sessions = mergeSessionsByTime(editSessions, convSessions)
 	}
+	sessions = append(sessions, discoverTranscriptSessions(baseDir, knownIDs)...)
+	sessions = append(sessions, discoverPiSessions(baseDir, knownIDs)...)
+	slices.SortStableFunc(sessions, func(a, b timelineSession) int { return b.newestTime.Compare(a.newestTime) })
 
 	groups := assignSessionsToDays(sessions)
 	markActiveSessions(groups)
 	return groups
-}
-
-// mergeSessionsByTime interleaves two session slices by newestTime (newest first).
-func mergeSessionsByTime(a, b []timelineSession) []timelineSession {
-	if len(b) == 0 {
-		return a
-	}
-	merged := make([]timelineSession, 0, len(a)+len(b))
-	i, j := 0, 0
-	for i < len(a) && j < len(b) {
-		if !a[i].newestTime.Before(b[j].newestTime) {
-			merged = append(merged, a[i])
-			i++
-		} else {
-			merged = append(merged, b[j])
-			j++
-		}
-	}
-	merged = append(merged, a[i:]...)
-	merged = append(merged, b[j:]...)
-	return merged
 }
 
 func serveTimeline(w http.ResponseWriter, r *http.Request) {
@@ -597,7 +552,7 @@ func serveTimeline(w http.ResponseWriter, r *http.Request) {
 		events = globalEventLog.eventsForDir(browse)
 	}
 
-	groups := buildSessionTimeline(events, browse, true)
+	groups := buildSessionTimeline(events, browse)
 
 	data := timelineTemplateData{
 		baseTemplateData: newBaseTemplateData(r),

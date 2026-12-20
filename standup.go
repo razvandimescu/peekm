@@ -35,7 +35,7 @@ const standupMarkdownSource = `# Standup — {{.Label}}
 {{end}}{{if and (not .HeadCommits) .EvidenceFiles}}Edited: {{range $i, $f := .EvidenceFiles}}{{if $i}}, {{end}}{{$f}}{{end}}{{if gt .MoreFiles 0}} +{{.MoreFiles}} more{{end}}
 {{end}}{{if and (not .HeadCommits) (not .EvidenceFiles) .Prompt}}_{{.Prompt}}_
 {{end}}
-_{{len .Sessions}} session{{if ne (len .Sessions) 1}}s{{end}} · {{.SessionRange}}_
+_{{.Sessions}} session{{if ne .Sessions 1}}s{{end}} · {{.SessionRange}}_
 {{end}}{{if .Tail}}
 ### Also touched
 {{range .Tail}}- {{.TailSummary}}
@@ -55,8 +55,6 @@ const standupHeadlineCap = 5
 // edits is a tail entry, not a headline block.
 const standupTailEditThreshold = 10
 
-var standupEditTools = map[string]bool{"Edit": true, "MultiEdit": true, "Write": true, "NotebookEdit": true}
-
 // standupFileRowsShown caps the visible rows of the "files AI edited" list; the
 // remainder is marked Extra and hides behind "+N more".
 const standupFileRowsShown = 8
@@ -68,13 +66,7 @@ var depBumpRe = regexp.MustCompile(`(?i)^(chore\(deps\)|build\(deps\)|bump )`)
 // ---- types ----
 
 type standupCommit struct {
-	Short   string
 	Subject string
-}
-
-type standupSession struct {
-	ID    string
-	Range string // "14:21–22:27"
 }
 
 // fileStat accumulates one file's edit activity across a day, first per
@@ -118,7 +110,7 @@ type standupProject struct {
 	Edits         int
 	Files         int
 	ActiveStr     string
-	Sessions      []standupSession
+	Sessions      int
 	SessionRange  string        // combined earliest–latest, e.g. "08:13–18:34"
 	EvidenceFiles []string      // top edited basenames (evidence rung 2)
 	MoreFiles     int           // distinct files beyond the shown basenames
@@ -255,12 +247,13 @@ func sliceTranscriptDay(path string, dayStr string) *daySlice {
 			if b.Type != "tool_use" {
 				continue
 			}
-			if standupEditTools[b.Name] {
+			cls := ribbonToolClass(b.Name)
+			if cls <= 1 {
 				ds.edits++
 				recordFileEdit(ds, &b, t)
 			}
 			// The ribbon shows shipping rhythm: write/edit/bash only, not reads.
-			if cls := ribbonToolClass(b.Name); cls != 3 {
+			if cls != 3 {
 				ds.tools = append(ds.tools, toolEvent{Time: t, Class: cls})
 			}
 		}
@@ -403,7 +396,7 @@ func computeGitCommits(root, dayStr string) *commitResult {
 			if depBumpRe.MatchString(parts[1]) {
 				r.depBumps++
 			} else {
-				r.commits = append(r.commits, standupCommit{Short: parts[0], Subject: parts[1]})
+				r.commits = append(r.commits, standupCommit{Subject: parts[1]})
 			}
 			continue
 		}
@@ -433,7 +426,7 @@ type projectAccum struct {
 	active       time.Duration
 	edits        int
 	files        map[string]*fileStat
-	sessions     []standupSession
+	sessions     int
 	sessionStart time.Time
 	sessionEnd   time.Time
 	prompt       string
@@ -514,10 +507,7 @@ func mergeSlice(accums map[string]*projectAccum, root, projectDir, sessionID str
 		}
 	}
 	start, end := slice.stamps[0], slice.stamps[len(slice.stamps)-1]
-	a.sessions = append(a.sessions, standupSession{
-		ID:    truncateSessionID(sessionID),
-		Range: start.Local().Format("15:04") + "–" + end.Local().Format("15:04"),
-	})
+	a.sessions++
 	if a.sessionStart.IsZero() || start.Before(a.sessionStart) {
 		a.sessionStart = start
 	}
@@ -584,7 +574,6 @@ func finalizeProject(a *projectAccum, dayStr string) standupProject {
 		ActiveStr:    formatActive(a.active),
 		SessionRange: a.sessionStart.Local().Format("15:04") + "–" + a.sessionEnd.Local().Format("15:04"),
 	}
-	sort.Slice(p.Sessions, func(i, j int) bool { return p.Sessions[i].Range < p.Sessions[j].Range })
 
 	cr := gitCommitsForDay(a.root, dayStr)
 	p.Commits = cr.commits
@@ -624,12 +613,7 @@ func buildStandupRibbon(events []toolEvent) []ribbonCell {
 		counts[bi][e.Class]++
 		totals[bi]++
 	}
-	maxTotal := 1
-	for _, t := range totals {
-		if t > maxTotal {
-			maxTotal = t
-		}
-	}
+	maxTotal := slices.Max(totals)
 
 	out := make([]ribbonCell, cells)
 	for i := range out {

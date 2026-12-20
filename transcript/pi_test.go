@@ -9,7 +9,7 @@ import (
 )
 
 // piFixturePath is the shared pi session fixture, also used by the
-// main-package render tests.
+// main-package tests.
 const piFixturePath = "testdata/pi-session.jsonl"
 
 func sessionText(sess *Session) string {
