@@ -85,7 +85,7 @@ func TestFileRibbonLinksToChanges(t *testing.T) {
 	})
 
 	view := func(source string) string {
-		globalSessionStore.register(page, &SessionMetadata{SessionID: "s1", ToolName: "Edit", Source: source, Timestamp: time.Now()})
+		globalSessionStore.register(page, &SessionEvent{SessionID: "s1", ToolName: "Edit", Src: source, Timestamp: time.Now()})
 		rec := httptest.NewRecorder()
 		serveFile(rec, httptest.NewRequest("GET", "/view/notes.md", nil))
 		return rec.Body.String()

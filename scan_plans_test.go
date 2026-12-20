@@ -28,7 +28,7 @@ func TestScanUntrackedPlans_WhitelistsNewFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tracked := map[string]*SessionMetadata{}
+	tracked := map[string]*SessionEvent{}
 	withCleanWhitelist(t)
 
 	scanUntrackedPlans(tracked, plansDir, cacheDir)
@@ -51,7 +51,7 @@ func TestScanUntrackedPlans_SkipsTrackedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tracked := map[string]*SessionMetadata{
+	tracked := map[string]*SessionEvent{
 		planPath: {ToolName: "Write"},
 	}
 	withCleanWhitelist(t)
@@ -73,7 +73,7 @@ func TestScanUntrackedPlans_SkipsNonMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tracked := map[string]*SessionMetadata{}
+	tracked := map[string]*SessionEvent{}
 	withCleanWhitelist(t)
 
 	scanUntrackedPlans(tracked, plansDir, "")
@@ -89,7 +89,7 @@ func TestScanUntrackedPlans_SkipsNonMarkdown(t *testing.T) {
 
 func TestScanUntrackedPlans_EmptyDir(t *testing.T) {
 	// Verify no panic on empty, missing, or blank dir
-	scanUntrackedPlans(map[string]*SessionMetadata{}, t.TempDir(), "")
-	scanUntrackedPlans(map[string]*SessionMetadata{}, "", "")
-	scanUntrackedPlans(map[string]*SessionMetadata{}, "/nonexistent/path", "")
+	scanUntrackedPlans(map[string]*SessionEvent{}, t.TempDir(), "")
+	scanUntrackedPlans(map[string]*SessionEvent{}, "", "")
+	scanUntrackedPlans(map[string]*SessionEvent{}, "/nonexistent/path", "")
 }

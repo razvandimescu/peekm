@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -231,22 +232,9 @@ func watchDaysDir() {
 		watcher.Close()
 		return
 	}
-	go func() {
-		for {
-			select {
-			case event, ok := <-watcher.Events:
-				if !ok {
-					return
-				}
-				if name := filepath.Base(event.Name); dayFileRe.MatchString(name) {
-					broadcastJSON(fileEventMessage{Type: "day_modified", Path: strings.TrimSuffix(name, ".md")})
-				}
-			case err, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-				log.Printf("today: watcher: %v", err)
-			}
+	go runWatcher(context.Background(), watcher, "today: watcher", func(event fsnotify.Event) {
+		if name := filepath.Base(event.Name); dayFileRe.MatchString(name) {
+			broadcastJSON(fileEventMessage{Type: "day_modified", Path: strings.TrimSuffix(name, ".md")})
 		}
-	}()
+	})
 }

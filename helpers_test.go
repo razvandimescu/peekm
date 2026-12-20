@@ -267,9 +267,8 @@ func TestSidebarTreeRenderedOnce(t *testing.T) {
 
 func TestTreeHTMLKeepsDirNamesOutOfInlineScript(t *testing.T) {
 	const name = "it's (draft)"
-	root := &fileNode{isDir: true, children: []*fileNode{{name: name, path: "notes/" + name, isDir: true}}}
 	var buf bytes.Buffer
-	generateTreeHTMLRecursive(root, "", true, true, 0, false, &buf)
+	generateTreeHTMLRecursive(&fileNode{name: name, path: "notes/" + name, isDir: true}, 0, &buf)
 	for _, m := range regexp.MustCompile(`on\w+="([^"]*)"`).FindAllStringSubmatch(buf.String(), -1) {
 		if strings.Contains(html.UnescapeString(m[1]), name) {
 			t.Errorf("directory name inside inline script: %s", m[0])

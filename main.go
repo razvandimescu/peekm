@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"embed"
@@ -13,6 +14,7 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -106,13 +108,7 @@ var (
 	globalIgnoreCache = &ignoreCache{patterns: make(map[string][]string)}
 
 	// Templates, CSS, and JavaScript (loaded once at startup)
-	githubCSS              string
-	themeOverrides         string
-	themeManagerJS         string
-	editorJS               string
-	navigationJS           string
-	diagramViewerJS        string
-	downloadMenuJS         string
+	themeAssets            baseTemplateData
 	fileBrowserTmpl        *template.Template
 	fileBrowserPartialTmpl *template.Template
 	timelineTmpl           *template.Template
@@ -174,9 +170,9 @@ type browserTemplateData struct {
 	ShowBackButton bool
 	Content        template.HTML
 	BrowsePath     string
-	FilePath       string           // Relative path of displayed file (for edit/raw)
-	SessionData    *SessionMetadata // Claude Code session info for this file
-	IsPreview      bool             // true for HTML/SVG/TXT files (no edit mode)
+	FilePath       string        // Relative path of displayed file (for edit/raw)
+	SessionData    *SessionEvent // Claude Code session info for this file
+	IsPreview      bool          // true for HTML/SVG/TXT files (no edit mode)
 }
 
 // markdownFileCount returns the size of the current whitelist (thread-safe).
@@ -186,40 +182,28 @@ func markdownFileCount() int {
 	return len(markdownFiles)
 }
 
-// SessionMetadata contains complete AI session information
-type SessionMetadata struct {
-	SessionID      string    `json:"session_id"`
-	ToolName       string    `json:"tool_name"`
-	PermissionMode string    `json:"permission_mode,omitempty"`
-	ToolUseID      string    `json:"tool_use_id,omitempty"`
-	CWD            string    `json:"cwd,omitempty"`
-	TranscriptPath string    `json:"transcript_path,omitempty"`
-	Source         string    `json:"source,omitempty"` // harness: "" (Claude Code) or "pi"
-	Timestamp      time.Time `json:"timestamp"`
-}
-
 // sessionStore maintains persistent mapping of file paths to session metadata
 type sessionStore struct {
 	mu       sync.RWMutex
-	mappings map[string]*SessionMetadata
+	mappings map[string]*SessionEvent
 }
 
 // newSessionStore creates a session store (session data persists indefinitely)
 func newSessionStore() *sessionStore {
 	return &sessionStore{
-		mappings: make(map[string]*SessionMetadata),
+		mappings: make(map[string]*SessionEvent),
 	}
 }
 
 // register stores session metadata for a file path (persists indefinitely)
-func (ss *sessionStore) register(filePath string, metadata *SessionMetadata) {
+func (ss *sessionStore) register(filePath string, metadata *SessionEvent) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	ss.mappings[filePath] = metadata
 }
 
 // get retrieves session metadata for a file path
-func (ss *sessionStore) get(filePath string) (*SessionMetadata, bool) {
+func (ss *sessionStore) get(filePath string) (*SessionEvent, bool) {
 	ss.mu.RLock()
 	defer ss.mu.RUnlock()
 	metadata, exists := ss.mappings[filePath]
@@ -291,33 +275,6 @@ type SessionEvent struct {
 	PlanTitle      string    `json:"pt_title,omitempty"`
 	Src            string    `json:"src,omitempty"` // harness: "" (Claude Code) or "pi"
 	Timestamp      time.Time `json:"ts"`
-}
-
-func (e *SessionEvent) toMetadata() *SessionMetadata {
-	return &SessionMetadata{
-		SessionID:      e.SessionID,
-		ToolName:       e.ToolName,
-		PermissionMode: e.PermissionMode,
-		ToolUseID:      e.ToolUseID,
-		CWD:            e.CWD,
-		TranscriptPath: e.TranscriptPath,
-		Source:         e.Src,
-		Timestamp:      e.Timestamp,
-	}
-}
-
-func sessionEventFrom(meta *SessionMetadata, filePath string) SessionEvent {
-	return SessionEvent{
-		SessionID:      meta.SessionID,
-		FilePath:       filePath,
-		ToolName:       meta.ToolName,
-		PermissionMode: meta.PermissionMode,
-		ToolUseID:      meta.ToolUseID,
-		CWD:            meta.CWD,
-		TranscriptPath: meta.TranscriptPath,
-		Src:            meta.Source,
-		Timestamp:      meta.Timestamp,
-	}
 }
 
 // eventLog persists session events to a JSONL file and keeps them in memory
@@ -445,17 +402,36 @@ func homeSubdir(elem ...string) string {
 	return filepath.Join(append([]string{homeDir}, elem...)...)
 }
 
-// readPlanFile reads a plan file, falling back to the cache if the original is missing.
-func readPlanFile(planPath string) ([]byte, error) {
-	content, err := os.ReadFile(planPath)
-	if err == nil {
-		return content, nil
+// readServedFile reads a file, falling back to the plan cache for a plan file that is missing.
+func readServedFile(path string) ([]byte, error) {
+	content, err := os.ReadFile(path)
+	if err == nil || !isPlanFile(path) {
+		return content, err
 	}
 	cacheDir := plansCacheDir()
 	if cacheDir == "" {
 		return nil, err
 	}
-	return os.ReadFile(filepath.Join(cacheDir, filepath.Base(planPath)))
+	return os.ReadFile(filepath.Join(cacheDir, filepath.Base(path)))
+}
+
+// readWhitelistedFile reads the whitelisted file at webPath, or writes the error response.
+func readWhitelistedFile(w http.ResponseWriter, webPath string) (string, []byte, bool) {
+	path, err := validateAndResolvePath(resolveFilePath(webPath))
+	if err != nil {
+		http.Error(w, "Invalid path", http.StatusForbidden)
+		return "", nil, false
+	}
+	if !isWhitelistedFile(path) {
+		http.Error(w, "File not found or access denied", http.StatusForbidden)
+		return "", nil, false
+	}
+	content, err := readServedFile(path)
+	if err != nil {
+		http.Error(w, "Failed to read file", http.StatusInternalServerError)
+		return "", nil, false
+	}
+	return path, content, true
 }
 
 // isPlanFile checks whether a path is under ~/.claude/plans/.
@@ -481,14 +457,13 @@ func (el *eventLog) eventsForDir(dir string) []SessionEvent {
 	return out
 }
 
-func (el *eventLog) latestPerFile() map[string]*SessionMetadata {
+func (el *eventLog) latestPerFile() map[string]*SessionEvent {
 	el.mu.RLock()
 	defer el.mu.RUnlock()
-	result := make(map[string]*SessionMetadata)
+	result := make(map[string]*SessionEvent)
 	// Iterate forward so later entries overwrite earlier ones
-	for i := range el.events {
-		evt := &el.events[i]
-		result[evt.FilePath] = evt.toMetadata()
+	for _, evt := range el.events {
+		result[evt.FilePath] = &evt
 	}
 	return result
 }
@@ -504,18 +479,11 @@ func (el *eventLog) close() error {
 
 // newBaseTemplateData creates a baseTemplateData with embedded resources
 func newBaseTemplateData(r *http.Request) baseTemplateData {
-	return baseTemplateData{
-		Partial:           isPartialRequest(r),
-		GitHubCSS:         template.CSS(githubCSS),
-		ThemeOverrides:    template.CSS(themeOverrides),
-		ThemeManagerJS:    template.JS(themeManagerJS),
-		EditorJS:          template.JS(editorJS),
-		NavigationJS:      template.JS(navigationJS),
-		DiagramViewerJS:   template.JS(diagramViewerJS),
-		DownloadMenuJS:    template.JS(downloadMenuJS),
-		AITrackingEnabled: !*disableHook,
-		FileCount:         markdownFileCount(),
-	}
+	data := themeAssets
+	data.Partial = isPartialRequest(r)
+	data.AITrackingEnabled = !*disableHook
+	data.FileCount = markdownFileCount()
+	return data
 }
 
 // stopLocked tears down the active watcher. Callers hold m.mu.
@@ -1063,12 +1031,7 @@ func isWhitelistedFile(path string) bool {
 
 // isWhitelistedLocked checks the whitelist without acquiring the lock (caller must hold it).
 func isWhitelistedLocked(path string) bool {
-	for _, f := range markdownFiles {
-		if f == path {
-			return true
-		}
-	}
-	return isMemoryFile(path) || isDayFile(path)
+	return slices.Contains(markdownFiles, path) || isMemoryFile(path) || isDayFile(path)
 }
 
 // serveFontAsset serves an embedded woff2 from theme/fonts with a long-lived,
@@ -1122,13 +1085,15 @@ func templateFuncMap() template.FuncMap {
 }
 
 func init() {
-	githubCSS = mustReadThemeFile("theme/github-markdown.css")
-	themeOverrides = mustReadThemeFile("theme/theme-overrides.css")
-	themeManagerJS = mustReadThemeFile("theme/theme-manager.js")
-	editorJS = mustReadThemeFile("theme/editor.js")
-	navigationJS = mustReadThemeFile("theme/navigation.js")
-	diagramViewerJS = mustReadThemeFile("theme/diagram-viewer.js")
-	downloadMenuJS = mustReadThemeFile("theme/download-menu.js")
+	themeAssets = baseTemplateData{
+		GitHubCSS:       template.CSS(mustReadThemeFile("theme/github-markdown.css")),
+		ThemeOverrides:  template.CSS(mustReadThemeFile("theme/theme-overrides.css")),
+		ThemeManagerJS:  template.JS(mustReadThemeFile("theme/theme-manager.js")),
+		EditorJS:        template.JS(mustReadThemeFile("theme/editor.js")),
+		NavigationJS:    template.JS(mustReadThemeFile("theme/navigation.js")),
+		DiagramViewerJS: template.JS(mustReadThemeFile("theme/diagram-viewer.js")),
+		DownloadMenuJS:  template.JS(mustReadThemeFile("theme/download-menu.js")),
+	}
 
 	funcMap := templateFuncMap()
 	sessionInfoPanelHTML := mustReadThemeFile("theme/session-info-panel.html")
@@ -1180,12 +1145,7 @@ func decodeSessionEvents(r io.Reader) []SessionEvent {
 func runShowIgnored() {
 	fmt.Println("Hardcoded exclusions:")
 	fmt.Println("  .* (hidden directories, except .claude)")
-	var excludedDirs []string
-	for dir := range hardcodedExclusionsMap {
-		excludedDirs = append(excludedDirs, dir)
-	}
-	sort.Strings(excludedDirs)
-	for _, dir := range excludedDirs {
+	for _, dir := range slices.Sorted(maps.Keys(hardcodedExclusionsMap)) {
 		fmt.Printf("  %s\n", dir)
 	}
 
@@ -1302,7 +1262,7 @@ func initSessionTracking() {
 // corresponding event in events.jsonl, whitelists them for viewing, and caches
 // them for durability. No timeline events are created — the owning session's
 // transcript already provides timeline visibility.
-func scanUntrackedPlans(tracked map[string]*SessionMetadata, plansDir, cacheDir string) {
+func scanUntrackedPlans(tracked map[string]*SessionEvent, plansDir, cacheDir string) {
 	if plansDir == "" {
 		return
 	}
@@ -1661,13 +1621,12 @@ func removeFromWhitelist(filePath string) bool {
 	fileMutex.Lock()
 	defer fileMutex.Unlock()
 
-	for i, f := range markdownFiles {
-		if f == filePath {
-			markdownFiles = append(markdownFiles[:i], markdownFiles[i+1:]...)
-			return true
-		}
+	i := slices.Index(markdownFiles, filePath)
+	if i < 0 {
+		return false
 	}
-	return false
+	markdownFiles = slices.Delete(markdownFiles, i, i+1)
+	return true
 }
 
 // sessionActivity is the SSE event pushed on every received hook. State,
@@ -1715,7 +1674,8 @@ func handleSessionLifecycle(sessionID, event, detail, cwd string, backgroundTask
 	log.Printf("Session %s: %s", truncateSessionID(sessionID), event)
 }
 
-func watchFileWithContext(ctx context.Context, watcher *fsnotify.Watcher, filePath string) {
+// runWatcher passes each watcher event to onEvent until ctx ends or the watcher closes.
+func runWatcher(ctx context.Context, watcher *fsnotify.Watcher, errPrefix string, onEvent func(fsnotify.Event)) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -1724,17 +1684,23 @@ func watchFileWithContext(ctx context.Context, watcher *fsnotify.Watcher, filePa
 			if !ok {
 				return
 			}
-			if event.Name == filePath && event.Op&(fsnotify.Write|fsnotify.Create) != 0 {
-				log.Println("File modified, sending reload notification...")
-				broadcastJSON(fileEventMessage{Type: "file_modified", Path: getRelativePath(filePath)})
-			}
+			onEvent(event)
 		case err, ok := <-watcher.Errors:
 			if !ok {
 				return
 			}
-			log.Printf("Watcher error: %v", err)
+			log.Printf("%s: %v", errPrefix, err)
 		}
 	}
+}
+
+func watchFileWithContext(ctx context.Context, watcher *fsnotify.Watcher, filePath string) {
+	runWatcher(ctx, watcher, "Watcher error", func(event fsnotify.Event) {
+		if event.Name == filePath && event.Has(fsnotify.Write|fsnotify.Create) {
+			log.Println("File modified, sending reload notification...")
+			broadcastJSON(fileEventMessage{Type: "file_modified", Path: getRelativePath(filePath)})
+		}
+	})
 }
 
 func handleDirCreated(watcher *fsnotify.Watcher, dirPath string) {
@@ -1835,22 +1801,15 @@ func awaitSessionID(filePath string) string {
 	if globalSessionStore == nil {
 		return ""
 	}
-	timeout := time.After(5 * time.Second)
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-
+	deadline := time.Now().Add(5 * time.Second)
 	for {
-		select {
-		case <-timeout:
-			if metadata, found := globalSessionStore.get(filePath); found {
-				return metadata.SessionID
-			}
-			return ""
-		case <-ticker.C:
-			if metadata, found := globalSessionStore.get(filePath); found {
-				return metadata.SessionID
-			}
+		if evt, found := globalSessionStore.get(filePath); found {
+			return evt.SessionID
 		}
+		if time.Now().After(deadline) {
+			return ""
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -1868,68 +1827,28 @@ func handleMarkdownRemoved(filePath string, reason string) {
 }
 
 func watchDirectoryWithContext(ctx context.Context, watcher *fsnotify.Watcher) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case event, ok := <-watcher.Events:
-			if !ok {
-				return
+	runWatcher(ctx, watcher, "Directory watcher error", func(event fsnotify.Event) {
+		isMarkdown := strings.HasSuffix(strings.ToLower(event.Name), ".md")
+		if event.Has(fsnotify.Create) {
+			if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
+				go handleDirCreated(watcher, event.Name)
 			}
-
-			if event.Op&fsnotify.Create == fsnotify.Create {
-				if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-					go handleDirCreated(watcher, event.Name)
-				}
-				if strings.HasSuffix(strings.ToLower(event.Name), ".md") {
-					handleMarkdownCreated(event.Name)
-				}
+			if isMarkdown {
+				handleMarkdownCreated(event.Name)
 			}
-
-			if event.Op&fsnotify.Remove == fsnotify.Remove {
-				if strings.HasSuffix(strings.ToLower(event.Name), ".md") {
-					handleMarkdownRemoved(event.Name, "Deleted")
-				}
-			}
-
-			if event.Op&fsnotify.Rename == fsnotify.Rename {
-				if strings.HasSuffix(strings.ToLower(event.Name), ".md") {
-					handleMarkdownRemoved(event.Name, "Renamed")
-				}
-			}
-
-		case err, ok := <-watcher.Errors:
-			if !ok {
-				return
-			}
-			log.Printf("Directory watcher error: %v", err)
 		}
-	}
+		if isMarkdown && event.Has(fsnotify.Remove) {
+			handleMarkdownRemoved(event.Name, "Deleted")
+		}
+		if isMarkdown && event.Has(fsnotify.Rename) {
+			handleMarkdownRemoved(event.Name, "Renamed")
+		}
+	})
 }
 
 func serveRaw(w http.ResponseWriter, r *http.Request) {
-	absFilePath := resolveFilePath(strings.TrimPrefix(r.URL.Path, "/raw"))
-
-	validated, err := validateAndResolvePath(absFilePath)
-	if err != nil {
-		http.Error(w, "Invalid path", http.StatusForbidden)
-		return
-	}
-
-	if !isWhitelistedFile(validated) {
-		http.Error(w, "File not found or access denied", http.StatusForbidden)
-		return
-	}
-
-	var content []byte
-	var readErr error
-	if isPlanFile(validated) {
-		content, readErr = readPlanFile(validated)
-	} else {
-		content, readErr = os.ReadFile(validated)
-	}
-	if readErr != nil {
-		http.Error(w, "Failed to read file", http.StatusInternalServerError)
+	_, content, ok := readWhitelistedFile(w, strings.TrimPrefix(r.URL.Path, "/raw"))
+	if !ok {
 		return
 	}
 
@@ -2008,28 +1927,8 @@ func handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	absFilePath := resolveFilePath(strings.TrimSpace(req.Path))
-
-	filePath, err := validateAndResolvePath(absFilePath)
-	if err != nil {
-		http.Error(w, "Invalid path", http.StatusForbidden)
-		return
-	}
-
-	if !isWhitelistedFile(filePath) {
-		http.Error(w, "File not found or access denied", http.StatusForbidden)
-		return
-	}
-
-	// Read and render markdown
-	var content []byte
-	if isPlanFile(filePath) {
-		content, err = readPlanFile(filePath)
-	} else {
-		content, err = os.ReadFile(filePath)
-	}
-	if err != nil {
-		http.Error(w, "Failed to read file", http.StatusInternalServerError)
+	filePath, content, ok := readWhitelistedFile(w, strings.TrimSpace(req.Path))
+	if !ok {
 		return
 	}
 
@@ -2060,7 +1959,7 @@ func handleDownload(w http.ResponseWriter, r *http.Request) {
 	// Use light theme CSS only (from github-markdown.css)
 	html := fmt.Sprintf(htmlTemplate,
 		template.HTMLEscapeString(filepath.Base(filePath)),
-		githubCSS,
+		themeAssets.GitHubCSS,
 		rendered,
 	)
 
@@ -2103,12 +2002,7 @@ func serveBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get state snapshot (thread-safe)
-	fileMutex.RLock()
-	currentBrowseDir := browseDir
-	currentMarkdownFiles := make([]string, len(markdownFiles))
-	copy(currentMarkdownFiles, markdownFiles)
-	fileMutex.RUnlock()
+	currentBrowseDir, _, currentMarkdownFiles := snapshotBrowseState()
 
 	// Generate tree HTML for sidebar
 	treeHTML := sidebarTreeHTML(r)
@@ -2163,13 +2057,10 @@ func serveBrowser(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePlanFile caches plan content for durability and whitelists/broadcasts plan files.
-// Returns (canonical path, plan title). Title is empty for non-plan files.
-func handlePlanFile(filePath, content, sessionID string) (string, string) {
-	if !strings.HasSuffix(filePath, ".md") {
-		return filePath, ""
-	}
-	if !isPlanFile(filePath) {
-		return filePath, ""
+// It returns the plan title, which is empty for non-plan files.
+func handlePlanFile(filePath, content, sessionID string) string {
+	if !strings.HasSuffix(filePath, ".md") || !isPlanFile(filePath) {
+		return ""
 	}
 
 	// Cache plan content for durability (survives cleanup, handles remote)
@@ -2192,7 +2083,7 @@ func handlePlanFile(filePath, content, sessionID string) (string, string) {
 		Session:   sessionID,
 		PlanTitle: planTitle,
 	})
-	return filePath, planTitle
+	return planTitle
 }
 
 // handleClaudeHook receives file modification events from Claude Code hooks
@@ -2262,28 +2153,21 @@ func handleClaudeHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create session metadata
-	metadata := &SessionMetadata{
+	evt := SessionEvent{
 		SessionID:      req.SessionID,
+		FilePath:       req.FilePath,
 		ToolName:       req.ToolName,
 		PermissionMode: req.PermissionMode,
 		ToolUseID:      req.ToolUseID,
 		CWD:            req.CWD,
 		TranscriptPath: req.TranscriptPath,
-		Source:         req.Src,
+		PlanTitle:      handlePlanFile(req.FilePath, req.Content, req.SessionID),
+		Src:            req.Src,
 		Timestamp:      parseTimestampOrNow(req.TS),
 	}
+	globalSessionStore.register(evt.FilePath, &evt)
 
-	var planTitle string
-	req.FilePath, planTitle = handlePlanFile(req.FilePath, req.Content, req.SessionID)
-
-	// Register session mapping for file (after path rewrite so plan files use local path)
-	globalSessionStore.register(req.FilePath, metadata)
-
-	// Persist to event log
 	if globalEventLog != nil {
-		evt := sessionEventFrom(metadata, req.FilePath)
-		evt.PlanTitle = planTitle
 		if err := globalEventLog.append(evt); err != nil {
 			log.Printf("Warning: failed to persist session event: %v", err)
 		}
@@ -2652,11 +2536,9 @@ func serveFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var sessionData *SessionMetadata
+	var sessionData *SessionEvent
 	if globalSessionStore != nil {
-		if metadata, found := globalSessionStore.get(absFilePath); found {
-			sessionData = metadata
-		}
+		sessionData, _ = globalSessionStore.get(absFilePath)
 	}
 
 	data := browserTemplateData{
@@ -2687,13 +2569,7 @@ func renderOpenFile(absPath, relPath string) (content template.HTML, isPreview b
 }
 
 func renderMarkdownContent(absFilePath string) (template.HTML, error) {
-	var content []byte
-	var err error
-	if isPlanFile(absFilePath) {
-		content, err = readPlanFile(absFilePath)
-	} else {
-		content, err = os.ReadFile(absFilePath)
-	}
+	content, err := readServedFile(absFilePath)
 	if err != nil {
 		return "", err
 	}
@@ -2958,64 +2834,28 @@ func matchesIgnorePattern(dirName string, patterns []string) bool {
 	return false
 }
 
-// isHardcodedExclusion checks if directory name is in hardcoded exclusions
-// Uses map for O(1) lookup performance
-func isHardcodedExclusion(dirName string) bool {
-	return hardcodedExclusionsMap[dirName]
-}
-
-// FileInfo holds file metadata for smart selection
-type FileInfo struct {
-	Path    string
-	ModTime time.Time
-}
-
-// selectDefaultFile returns the best file to display by default
-// Priority: README.md > readme.md > most recent > first alphabetically
+// selectDefaultFile returns the file to display by default:
+// README.md, else any-case readme.md, else the most recently modified file.
 func selectDefaultFile(files []string) string {
-	if len(files) == 0 {
-		return ""
-	}
-
-	// Convert to FileInfo with modification times
-	var fileInfos []FileInfo
+	var readme, newest string
+	var newestMod time.Time
 	for _, f := range files {
 		info, err := os.Stat(f)
 		if err != nil {
-			continue // Skip files that can't be stat'd
+			continue
 		}
-		fileInfos = append(fileInfos, FileInfo{
-			Path:    f,
-			ModTime: info.ModTime(),
-		})
-	}
-
-	if len(fileInfos) == 0 {
-		return ""
-	}
-
-	// Priority 1: README.md (exact match)
-	for _, f := range fileInfos {
-		if filepath.Base(f.Path) == "README.md" {
-			return f.Path
+		name := filepath.Base(f)
+		if name == "README.md" {
+			return f
+		}
+		if readme == "" && strings.EqualFold(name, "readme.md") {
+			readme = f
+		}
+		if newest == "" || info.ModTime().After(newestMod) {
+			newest, newestMod = f, info.ModTime()
 		}
 	}
-
-	// Priority 2: readme.md (case-insensitive)
-	for _, f := range fileInfos {
-		if strings.EqualFold(filepath.Base(f.Path), "readme.md") {
-			return f.Path
-		}
-	}
-
-	// Priority 3: Most recently modified (AI workflow optimization)
-	mostRecent := fileInfos[0]
-	for _, f := range fileInfos {
-		if f.ModTime.After(mostRecent.ModTime) {
-			mostRecent = f
-		}
-	}
-	return mostRecent.Path
+	return cmp.Or(readme, newest)
 }
 
 // isCollectableFile returns true for file types shown in the sidebar tree.
@@ -3081,7 +2921,7 @@ func isExcludedDir(path string, info os.FileInfo) bool {
 	if strings.HasPrefix(name, ".") && name != ".claude" {
 		return true
 	}
-	if isHardcodedExclusion(name) {
+	if hardcodedExclusionsMap[name] {
 		return true
 	}
 	if matchesIgnorePattern(name, globalIgnoreCache.patternsFor(filepath.Dir(path))) {
@@ -3204,7 +3044,7 @@ type smartFolderFile struct {
 // planName is a plan's title, else its generated file name.
 func planName(path string) string {
 	name := filepath.Base(path)
-	if content, err := readPlanFile(path); err == nil {
+	if content, err := readServedFile(path); err == nil {
 		coalesce(&name, extractPlanTitle(string(content)))
 	}
 	return name
@@ -3279,23 +3119,12 @@ func formatTimeRange(newest, oldest time.Time) string {
 	return strings.TrimSuffix(n, " ago") + " - " + o
 }
 
-type smartFolderFileInfo struct {
-	event      SessionEvent
-	hasAIEvent bool
-}
-
-// aggregateFileEvents groups events by file path, keeping the latest AI event per file.
-func aggregateFileEvents(events []SessionEvent) map[string]*smartFolderFileInfo {
-	fileMap := make(map[string]*smartFolderFileInfo)
+// aggregateFileEvents keeps the first event per file path; eventsForDir lists newest first.
+func aggregateFileEvents(events []SessionEvent) map[string]SessionEvent {
+	fileMap := make(map[string]SessionEvent)
 	for _, evt := range events {
-		fi, exists := fileMap[evt.FilePath]
-		if !exists {
-			fi = &smartFolderFileInfo{}
-			fileMap[evt.FilePath] = fi
-		}
-		if !fi.hasAIEvent {
-			fi.event = evt
-			fi.hasAIEvent = true
+		if _, seen := fileMap[evt.FilePath]; !seen {
+			fileMap[evt.FilePath] = evt
 		}
 	}
 	return fileMap
@@ -3319,22 +3148,18 @@ func generateSmartFolders() []smartFolder {
 	edits := smartFolder{Name: "Recent AI Edits", ID: "recent-ai"}
 	memory := smartFolder{Name: "Agent Memory", ID: "agent-memory", Collapsed: true}
 
-	for path, fi := range fileMap {
-		if !fi.hasAIEvent || !isWhitelistedFile(path) {
-			continue
-		}
-
-		if now.Sub(fi.event.Timestamp) >= 24*time.Hour {
+	for path, evt := range fileMap {
+		if !isWhitelistedFile(path) || now.Sub(evt.Timestamp) >= 24*time.Hour {
 			continue
 		}
 
 		row := smartFolderFile{
 			RelPath:   tildeRelPath(path, browse),
 			Name:      filepath.Base(path),
-			Badge:     fi.event.ToolName,
-			TimeAgo:   formatTimeAgo(fi.event.Timestamp),
-			SessionID: truncateSessionID(fi.event.SessionID),
-			Modified:  fi.event.Timestamp,
+			Badge:     evt.ToolName,
+			TimeAgo:   formatTimeAgo(evt.Timestamp),
+			SessionID: truncateSessionID(evt.SessionID),
+			Modified:  evt.Timestamp,
 		}
 		if isPlanFile(path) {
 			row.Name, row.Badge = planName(path), "Plan"
@@ -3463,15 +3288,13 @@ func generateTreeHTML() string {
 		ensureDirChain(strings.Split(filepath.Dir(relPath), string(filepath.Separator)), dirNodes)
 
 		// Add file
-		info, err := os.Stat(path)
-		if err != nil {
+		if _, err := os.Stat(path); err != nil {
 			// Skip files that no longer exist (e.g., after navigation to different directory)
 			continue
 		}
 		fileNode := &fileNode{
 			name: filepath.Base(relPath),
 			path: relPath, // Use relative path for the link (security & clean URLs)
-			size: info.Size(),
 		}
 
 		dir := filepath.Dir(relPath)
@@ -3504,7 +3327,9 @@ func generateTreeHTML() string {
 		}
 	}
 
-	generateTreeHTMLRecursive(root, "", true, true, 0, false, &buf)
+	for _, child := range root.children {
+		generateTreeHTMLRecursive(child, 0, &buf)
+	}
 	return buf.String()
 }
 
@@ -3597,10 +3422,8 @@ func generateRecentTreeHTML(all bool) string {
 
 	eventTimes := map[string]time.Time{}
 	if globalEventLog != nil {
-		for path, fi := range aggregateFileEvents(globalEventLog.eventsForDir(currentBrowseDir)) {
-			if fi.hasAIEvent {
-				eventTimes[path] = fi.event.Timestamp
-			}
+		for path, evt := range aggregateFileEvents(globalEventLog.eventsForDir(currentBrowseDir)) {
+			eventTimes[path] = evt.Timestamp
 		}
 	}
 
@@ -3671,61 +3494,31 @@ func writeRecentRow(buf *bytes.Buffer, rel string, mod time.Time) {
 	buf.WriteString(`</span></div></div>`)
 }
 
-func generateTreeHTMLRecursive(node *fileNode, prefix string, isLast bool, isRoot bool, depth int, parentCollapsed bool, buf *bytes.Buffer) {
-	if !isRoot {
-		// Start tree item container
-		buf.WriteString(`<div class="tree-item">`)
-
-		if node.isDir {
-			// Collapse directories at depth >= 1 by default
-			collapsed := depth >= 1
-
-			// Directory node with chevron and name
-			buf.WriteString(fmt.Sprintf(`<div class="tree-node" draggable="true" data-dir-path="%s"><span class="tree-directory" onclick="toggleDir(this)" data-path="%s">`,
-				template.HTMLEscapeString(node.path), template.HTMLEscapeString(node.path)))
-
-			// Chevron icon
-			if collapsed {
-				buf.WriteString(`<span class="expand-icon">▶</span>`)
-			} else {
-				buf.WriteString(`<span class="expand-icon">▼</span>`)
-			}
-
-			buf.WriteString(fmt.Sprintf(`<span class="dir-name">%s</span></span>`+
-				`<button class="tree-folder-action" onclick="event.stopPropagation();startNewFolder(this.parentNode.dataset.dirPath)" title="New Folder">+</button></div>`,
-				template.HTMLEscapeString(node.name)))
-
-			// Children container (collapsed by default at depth >= 1)
-			if len(node.children) > 0 {
-				if collapsed {
-					buf.WriteString(`<div class="tree-children" style="display: none;">`)
-				} else {
-					buf.WriteString(`<div class="tree-children">`)
-				}
-
-				// Render children recursively
-				for _, child := range node.children {
-					generateTreeHTMLRecursive(child, "", false, false, depth+1, false, buf)
-				}
-
-				buf.WriteString(`</div>`) // Close tree-children
-			}
-		} else {
-			// File node (leaf)
-			buf.WriteString(fmt.Sprintf(`<div class="tree-node" draggable="true" data-file-path="%s"><span class="tree-file">`,
-				template.HTMLEscapeString(node.path)))
-			buf.WriteString(treeFileIcon)
-			buf.WriteString(fmt.Sprintf(`<a href="/view/%s" draggable="false">%s</a>`, pathEscapeSegments(node.path), template.HTMLEscapeString(node.name)))
-			buf.WriteString(`</span></div>`)
-		}
-
-		buf.WriteString(`</div>`) // Close tree-item
-	} else {
-		// Root node - just render children
-		for _, child := range node.children {
-			generateTreeHTMLRecursive(child, "", false, false, depth, false, buf)
-		}
+func generateTreeHTMLRecursive(node *fileNode, depth int, buf *bytes.Buffer) {
+	buf.WriteString(`<div class="tree-item">`)
+	if !node.isDir {
+		fmt.Fprintf(buf, `<div class="tree-node" draggable="true" data-file-path="%s"><span class="tree-file">%s<a href="/view/%s" draggable="false">%s</a></span></div></div>`,
+			template.HTMLEscapeString(node.path), treeFileIcon, pathEscapeSegments(node.path), template.HTMLEscapeString(node.name))
+		return
 	}
+
+	// Directories below the top level start collapsed
+	icon, hidden := "▼", ""
+	if depth >= 1 {
+		icon, hidden = "▶", ` style="display: none;"`
+	}
+	path := template.HTMLEscapeString(node.path)
+	fmt.Fprintf(buf, `<div class="tree-node" draggable="true" data-dir-path="%s"><span class="tree-directory" onclick="toggleDir(this)" data-path="%s"><span class="expand-icon">%s</span><span class="dir-name">%s</span></span>`+
+		`<button class="tree-folder-action" onclick="event.stopPropagation();startNewFolder(this.parentNode.dataset.dirPath)" title="New Folder">+</button></div>`,
+		path, path, icon, template.HTMLEscapeString(node.name))
+	if len(node.children) > 0 {
+		fmt.Fprintf(buf, `<div class="tree-children"%s>`, hidden)
+		for _, child := range node.children {
+			generateTreeHTMLRecursive(child, depth+1, buf)
+		}
+		buf.WriteString(`</div>`)
+	}
+	buf.WriteString(`</div>`)
 }
 
 func readCachedVersion(cachePath string) string {
@@ -3818,7 +3611,6 @@ func fileExists(path string) bool {
 type fileNode struct {
 	name     string
 	path     string
-	size     int64
 	isDir    bool
 	children []*fileNode
 }

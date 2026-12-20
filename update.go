@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -41,9 +40,7 @@ func runUpdate() {
 	exe := mustExecutable()
 	cmds := upgradeCommands(exe, goModuleVersion() != "")
 	if cmds == nil {
-		fmt.Fprintf(os.Stderr, "peekm cannot update %s: Homebrew, npm, or go install did not install it.\n", exe)
-		fmt.Fprintf(os.Stderr, "Download the latest release from %s\n", releasesURL)
-		os.Exit(1)
+		fatalf("peekm cannot update %s: Homebrew, npm, or go install did not install it.\nDownload the latest release from %s", exe, releasesURL)
 	}
 	if fetchLatestVersion(versionCachePath()) == version {
 		fmt.Printf("peekm %s is the latest version.\n", version)
@@ -52,8 +49,7 @@ func runUpdate() {
 	for _, c := range cmds {
 		fmt.Printf("$ %s\n", strings.Join(c, " "))
 		if err := runCommand(c[0], c[1:]...); err != nil {
-			fmt.Fprintf(os.Stderr, "Update failed: %v\n", err)
-			os.Exit(1)
+			fatalf("Update failed: %v", err)
 		}
 	}
 	if !restartAutostart(serviceBinaryPath(exe), mustHomeDir()) {
