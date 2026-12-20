@@ -480,6 +480,12 @@ func TestTildeRelPath_OutOfBaseDirNeverProducesDotDot(t *testing.T) {
 			baseDir: filepath.Join(homeDir, "projects", "peekm"),
 			want:    filepath.Join("~", "projects", "other", "file.md"),
 		},
+		{
+			name:    "file outside home stays absolute",
+			absPath: filepath.Join(filepath.Dir(homeDir), "other-user", "file.md"),
+			baseDir: filepath.Join(homeDir, "projects", "peekm"),
+			want:    filepath.Join(filepath.Dir(homeDir), "other-user", "file.md"),
+		},
 	}
 
 	for _, tt := range tests {

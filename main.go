@@ -1630,14 +1630,16 @@ func main() {
 	serveAndWait(listener, fullURL)
 }
 
-// tildeRelPath returns a path relative to baseDir, or ~/... if outside baseDir.
+// tildeRelPath returns absPath relative to baseDir, else as ~/... under $HOME,
+// else unchanged.
 func tildeRelPath(absPath, baseDir string) string {
-	if rel, err := filepath.Rel(baseDir, absPath); err == nil && !strings.HasPrefix(rel, "..") {
-		return rel
+	if isSubpath(absPath, baseDir) {
+		if rel, err := filepath.Rel(baseDir, absPath); err == nil {
+			return rel
+		}
 	}
-	homeDir, _ := os.UserHomeDir()
-	if homeDir != "" {
-		if rel, err := filepath.Rel(homeDir, absPath); err == nil {
+	if home, _ := os.UserHomeDir(); isSubpath(absPath, home) {
+		if rel, err := filepath.Rel(home, absPath); err == nil {
 			return "~/" + rel
 		}
 	}
