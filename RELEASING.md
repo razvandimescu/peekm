@@ -34,36 +34,25 @@ git push origin v0.1.0
 
 ### 3. Automated Release Process
 
-Once the tag is pushed, GitHub Actions will automatically:
+When you push the tag, the Release workflow (`.github/workflows/release.yml`) does these steps:
 
-1. **Build binaries** for all platforms (via goreleaser)
-2. **Create GitHub Release** with:
-   - Pre-compiled binaries (`.tar.gz` and `.zip`)
-   - Checksums (`checksums.txt`)
-   - Auto-generated changelog
-3. **Update Homebrew tap** (pushes formula to `homebrew-tap` repo)
+1. It runs the quality checks (`make check`).
+2. It builds the binaries for all platforms with goreleaser.
+3. It creates the GitHub Release with the archives and `checksums.txt`.
+4. It updates the Homebrew tap.
+5. It renders the release fractal and the changelog.
+6. It publishes the npm packages.
+7. It redeploys peekm.dev, so that `latest.json` names the new release.
 
-### 4. Publish to npm (Manual)
+### 4. Retry a Failed npm Publish
 
-After the GitHub release is complete, publish to npm:
+Open the Release run in GitHub Actions and click "Re-run failed jobs".
 
-**Option A: Using GitHub Actions** (Recommended)
+If the run is too old to re-run, publish from your machine:
 
-1. Go to Actions > "Publish to npm"
-2. Click "Run workflow"
-3. Enter the version number (e.g., `0.1.0`)
-4. Click "Run workflow"
-
-**Option B: Manually**
-
-```bash
-# Download the release
-VERSION=0.1.0
-gh release download "v${VERSION}" -D dist
-
-# Run publish script
-./scripts/publish-npm.sh $VERSION
-```
+1. Download the release archives with `gh release download "v$VERSION" -D dist`.
+2. Extract each archive into `dist/peekm_<os>_<arch>/`, as the `publish-npm` job in `release.yml` does.
+3. Run `./scripts/publish-npm.sh $VERSION`.
 
 ### 5. Verify the Release
 
@@ -82,7 +71,7 @@ peekm --version
 
 **npm**:
 ```bash
-npm install -g peekm
+npm install -g @peekm/peekm
 peekm --version
 ```
 
@@ -108,7 +97,7 @@ If a release has issues:
 
 3. **Unpublish from npm** (within 72 hours):
    ```bash
-   npm unpublish peekm@0.1.0
+   npm unpublish @peekm/peekm@0.1.0
    # Also unpublish platform packages
    npm unpublish @peekm/darwin-arm64@0.1.0
    # ... etc

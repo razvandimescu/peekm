@@ -15,41 +15,13 @@ jobs:
         with:
           go-version: stable
 
-      - name: Run tests
-        run: go test -race ./...
-
-      - name: Check gofmt
-        run: |
-          output=$(gofmt -s -d .)
-          if [ -n "$output" ]; then
-            echo "$output"
-            exit 1
-          fi
-
-      - name: Run go vet
-        run: go vet ./...
-
-      - name: Run gocyclo
+      - name: Install linters
         run: |
           go install github.com/fzipp/gocyclo/cmd/gocyclo@latest
-          gocyclo -over 15 .
-
-      - name: Run ineffassign
-        run: |
           go install github.com/gordonklaus/ineffassign@latest
-          ineffassign ./...
-
-      - name: Run misspell
-        run: |
           go install github.com/client9/misspell/cmd/misspell@latest
-          make misspell
-
-      - name: Run staticcheck
-        run: |
           go install honnef.co/go/tools/cmd/staticcheck@latest
-          staticcheck ./...
-
-      - name: Run govulncheck
-        run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+
+      - name: Build, test and lint
+        run: make check
