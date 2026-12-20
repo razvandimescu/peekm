@@ -3161,28 +3161,6 @@
         }, 60000);
 
 
-        // Handle toast click to navigate to file (uses SPA navigation)
-        // Note: toast functions (showToast, hideToast) are defined in navigation.js
-        document.addEventListener('DOMContentLoaded', function() {
-            const toast = document.getElementById('toast');
-            if (toast) {
-                toast.addEventListener('click', function(e) {
-                    // Let browser handle Cmd/Ctrl+Click naturally (opens new tab)
-                    if (e.metaKey || e.ctrlKey) {
-                        return; // Don't prevent default - let <a> tag handle it
-                    }
-
-                    // For normal clicks, use SPA navigation if available
-                    e.preventDefault(); // Prevent full page navigation
-                    const href = this.getAttribute('href');
-
-                    if (href && href !== '#' && typeof navigate === 'function') {
-                        navigate(href);
-                    }
-                });
-            }
-        });
-
         {{.EditorJS}}
 
     </script>
