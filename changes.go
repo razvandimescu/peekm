@@ -2,8 +2,6 @@ package main
 
 import (
 	"html/template"
-	"os"
-	"path/filepath"
 
 	"github.com/razvandimescu/peekm/transcript"
 )
@@ -38,7 +36,7 @@ func buildChangesView(transcriptPath, sessionID string) (*changesView, error) {
 	}
 	v := &changesView{}
 	for _, c := range changes {
-		sc := sessionChange{Path: displayPath(c.Path), FullPath: c.Path, Created: c.Created, Partial: c.Partial, Open: c.Partial}
+		sc := sessionChange{Path: tildeRelPath(c.Path, currentBrowseDir()), FullPath: c.Path, Created: c.Created, Partial: c.Partial, Open: c.Partial}
 		if !c.Partial {
 			html, added, removed := hunkDiffHTML(diffOps(splitDiffLines(c.Before), splitDiffLines(c.After)), changesMaxLines)
 			if added+removed == 0 && !c.Created {
@@ -56,19 +54,4 @@ func buildChangesView(transcriptPath, sessionID string) (*changesView, error) {
 
 func changeAnchor(path string) string {
 	return "change-" + transcript.BackupHash(path)
-}
-
-// displayPath shortens p relative to the browse dir, else to ~.
-func displayPath(p string) string {
-	if dir := currentBrowseDir(); isSubpath(p, dir) {
-		if rel, err := filepath.Rel(dir, p); err == nil {
-			return rel
-		}
-	}
-	if home, _ := os.UserHomeDir(); isSubpath(p, home) {
-		if rel, err := filepath.Rel(home, p); err == nil {
-			return "~/" + rel
-		}
-	}
-	return p
 }
