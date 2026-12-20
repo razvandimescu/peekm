@@ -487,9 +487,13 @@ function reinitializeScripts() {
         if (viewType === 'transcript') {
             initTranscriptLightbox();
             initReplyBox();
+            initJumpToEnd(content);
             revealHashTarget();
             if (typeof window.renderIdleReadout === 'function') {
                 window.renderIdleReadout();
+            }
+            if (!location.hash && content.querySelector('.transcript-conversation')) {
+                content.scrollTop = content.scrollHeight;
             }
         }
 
@@ -1261,6 +1265,14 @@ function initReplyBox() {
             submitReply();
         }
     });
+}
+
+function initJumpToEnd(content) {
+    const end = document.getElementById('transcript-bottom');
+    if (!end) return;
+    new IntersectionObserver(function(entries) {
+        content.toggleAttribute('data-away-from-end', !entries.at(-1).isIntersecting);
+    }, { root: content }).observe(end);
 }
 
 // Live transcript: refresh the open transcript when SSE reports activity on
