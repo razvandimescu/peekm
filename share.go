@@ -597,6 +597,7 @@ func serveSharedAsset(w http.ResponseWriter, r *http.Request, entry *shareEntry,
 var vendoredAssets = map[string]bool{
 	"html-docx.min.js":     true,
 	"html-to-image.min.js": true,
+	"mermaid.min.js":       true,
 }
 
 // serveVendoredAsset serves a binary-embedded third-party library by allowlisted

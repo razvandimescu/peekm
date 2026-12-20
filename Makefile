@@ -24,7 +24,7 @@ ineffassign:
 	ineffassign ./...
 
 misspell:
-	misspell -error $(SOURCE_FILES)
+	misspell -error $(filter-out ./theme/vendor/%,$(SOURCE_FILES))
 
 staticcheck:
 	staticcheck ./...

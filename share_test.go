@@ -77,6 +77,7 @@ func TestServeLocalVendoredAssetAllowlist(t *testing.T) {
 	cases := map[string]int{
 		"/assets/vendor/html-docx.min.js":        http.StatusOK,
 		"/assets/vendor/html-to-image.min.js":    http.StatusOK,
+		"/assets/vendor/mermaid.min.js":          http.StatusOK,
 		"/assets/vendor/README.md":               http.StatusNotFound,
 		"/assets/vendor/../shared-view.html":     http.StatusNotFound,
 		"/assets/vendor/vendor/html-docx.min.js": http.StatusNotFound,

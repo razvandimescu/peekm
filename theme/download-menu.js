@@ -190,18 +190,15 @@
     var MERMAID_PENDING = 'pre.mermaid:not([data-processed="true"]), .mermaid:not([data-processed="true"])';
     var mermaidPromise = null;
 
-    window.renderMermaidDiagrams = function(dark) {
+    window.renderMermaidDiagrams = function(isDark, src, integrity) {
         if (!document.querySelector(MERMAID_PENDING)) return;
         stashMermaidSources();
-        mermaidPromise = mermaidPromise || loadScript(
-            'https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js',
-            'sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP'
-        ).catch(function(err) {
+        mermaidPromise = mermaidPromise || loadScript(src, integrity).catch(function(err) {
             mermaidPromise = null;
             throw err;
         });
         mermaidPromise.then(function() {
-            mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' });
+            mermaid.initialize({ startOnLoad: false, theme: isDark() ? 'dark' : 'default', securityLevel: 'strict' });
             return mermaid.run({ querySelector: MERMAID_PENDING });
         }).catch(function(e) { console.warn('[mermaid] render failed', e); });
     };

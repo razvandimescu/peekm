@@ -116,7 +116,7 @@ To remove the hooks, run `peekm setup claude-code --remove`. For pi, run `peekm 
 The hook and the pi extension send events only to `localhost`. peekm connects to other hosts in these cases:
 
 - Once a day, when peekm runs in a terminal, it reads `peekm.dev/latest.json` (a static file on GitHub Pages) to find a new version. `peekm update` also reads it. The request contains no file or session data.
-- The browser loads the Mermaid library from `cdn.jsdelivr.net`.
+- A shared page loads the Mermaid library from `cdn.jsdelivr.net`. The app itself serves its own copy.
 - When you make a share public, the file goes through the `share.peekm.dev` relay. For an HTML file, the relay also sends the assets that the page loads.
 - A reply sends your question and the files that the copy reads to the Anthropic API, as any Claude Code session does.
 

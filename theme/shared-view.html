@@ -290,12 +290,15 @@
     <script>{{.DiagramViewerJS}}</script>
     <script>{{.DownloadMenuJS}}</script>
     <script>
+        function renderSharedMermaid() {
+            renderMermaidDiagrams(isDarkMode,
+                'https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js',
+                'sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP');
+        }
         // Wait for DOMContentLoaded so theme-manager.js (loaded later in body) has
         // already applied data-color-mode from localStorage. Without this,
         // mermaid would pick its theme from a stale OS-only signal.
-        document.addEventListener('DOMContentLoaded', function() {
-            renderMermaidDiagrams(isDarkMode());
-        });
+        document.addEventListener('DOMContentLoaded', renderSharedMermaid);
     </script>
 </head>
 <body>
@@ -386,7 +389,7 @@
                     el.removeAttribute('data-processed');
                     el.textContent = el.dataset.mermaidSource;
                 });
-                renderMermaidDiagrams(isDarkMode());
+                renderSharedMermaid();
             });
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
             paint();
