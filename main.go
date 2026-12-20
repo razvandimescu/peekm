@@ -2323,7 +2323,7 @@ func handleCreateFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	// Ensure parent is within the browse directory (not just $HOME)
 	validatedRoot, _ := validateAndResolvePath(root)
-	if validatedRoot != "" && !strings.HasPrefix(validatedParent, validatedRoot) {
+	if validatedRoot != "" && validatedParent != validatedRoot && !isSubpath(validatedParent, validatedRoot) {
 		http.Error(w, "Access denied", http.StatusForbidden)
 		return
 	}

@@ -736,6 +736,36 @@ func withLocalAddr(r *http.Request, ip string) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP(ip), Port: 6419}))
 }
 
+// A sibling whose name starts with the browse dir's name is outside it.
+func TestCreateFolderStaysInBrowseDir(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, "proj")
+	mustMkdir(t, root)
+	mustMkdir(t, root+"-old")
+	setBrowseDir(t, root)
+	t.Cleanup(func() {
+		fileMutex.Lock()
+		delete(pinnedDirs, filepath.Join(root, "new"))
+		fileMutex.Unlock()
+	})
+
+	for parent, want := range map[string]int{"": http.StatusOK, "../proj-old": http.StatusForbidden} {
+		rec := httptest.NewRecorder()
+		body := `{"name":"new","parent":"` + parent + `"}`
+		handleCreateFolder(rec, httptest.NewRequest(http.MethodPost, "/folder", strings.NewReader(body)))
+		if rec.Code != want {
+			t.Errorf("parent %q: got status %d, want %d", parent, rec.Code, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root+"-old", "new")); err == nil {
+		t.Error("created a folder outside the browse dir")
+	}
+}
+
 func TestLocalOnly_TrustedNetNeedsLocalAddrInside(t *testing.T) {
 	_, tailnet, _ := net.ParseCIDR("100.64.0.0/10")
 	oldNets := trustedNets
