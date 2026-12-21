@@ -1,5 +1,5 @@
 // Screenshot the demo transcript page for the README and peekm.dev (make hero).
-// Usage: node scripts/hero.mjs <page.html> <out.png>
+// Usage: node scripts/hero.mjs <page.html> <desktop.png> <phone.png>
 // Headless Chrome over CDP; every request is answered from disk, so nothing
 // leaves the machine. Set CHROME to the browser binary outside macOS.
 import { spawn } from 'node:child_process';
@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-const [page, out] = process.argv.slice(2);
+const [page, desktopOut, phoneOut] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const profile = mkdtempSync(join(tmpdir(), 'peekm-hero-'));
 const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
@@ -48,24 +48,33 @@ try {
     source: `window.EventSource = class { static CLOSED = 2; readyState = 1;
       constructor() { setTimeout(() => this.onopen?.()); } addEventListener() {} close() { this.readyState = 2; } };`,
   });
-  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1180, deviceScaleFactor: 2, mobile: false });
   await send('Emulation.setScrollbarsHidden', { hidden: true });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  await send('Page.navigate', { url: 'http://peekm.localhost/transcript' });
-  await sleep(1500);
-  const opened = await send('Runtime.evaluate', {
-    awaitPromise: true, returnByValue: true,
-    expression: `document.fonts.ready.then(() => {
-      const edit = [...document.querySelectorAll('#content details')].find((d) => d.querySelector('summary').innerText.includes('Edit'));
-      if (edit) edit.open = true;
-      document.getElementById('content').scrollTop = 0;
-      return !!edit;
-    })`,
-  });
-  if (!opened.result.value) throw new Error('no Edit tool call on the page');
-  await sleep(600);
-  const shot = await send('Page.captureScreenshot', { format: 'png' });
-  writeFileSync(out, Buffer.from(shot.data, 'base64'));
+
+  const shoot = async (out, width, deviceScaleFactor, mobile) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 1600, deviceScaleFactor, mobile });
+    await send('Page.navigate', { url: 'http://peekm.localhost/transcript' });
+    await sleep(1500);
+    const { result } = await send('Runtime.evaluate', {
+      awaitPromise: true, returnByValue: true,
+      expression: `document.fonts.ready.then(async () => {
+        document.querySelector('.transcript-dock')?.remove();
+        const edit = [...document.querySelectorAll('#content details')].find((d) => d.querySelector('summary').innerText.includes('Edit'));
+        if (!edit) return null;
+        edit.open = true;
+        for (let next = edit.nextElementSibling; next; next = next.nextElementSibling) next.style.visibility = 'hidden';
+        await new Promise((r) => setTimeout(r, 600));
+        const turn = document.querySelector('.transcript-turn').getBoundingClientRect();
+        const pad = 16;
+        return { x: turn.left - pad, y: turn.top - pad, width: turn.width + 2 * pad, height: edit.getBoundingClientRect().bottom - turn.top + 2 * pad, scale: 1 };
+      })`,
+    });
+    if (!result.value) throw new Error('no Edit tool call on the page');
+    const shot = await send('Page.captureScreenshot', { format: 'png', clip: result.value, captureBeyondViewport: true });
+    writeFileSync(out, Buffer.from(shot.data, 'base64'));
+  };
+  await shoot(desktopOut, 1200, 2.5, false);
+  await shoot(phoneOut, 375, 3, true);
   ws.close();
 } finally {
   browser.kill();
