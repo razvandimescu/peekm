@@ -3,7 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: [site/**, assets/hero.png, theme/fonts/**, .github/workflows/pages.yml]
+    paths: [site/**, assets/hero*.png, theme/fonts/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
