@@ -752,7 +752,7 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 		}
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
 		local := localIP(r)
-		if (host == "127.0.0.1" || host == "::1") && local.IsLoopback() {
+		if (host == "127.0.0.1" || host == "::1") && local.IsLoopback() && !forwardedFromAnotherDevice(r) {
 			next(w, r)
 			return
 		}
@@ -766,6 +766,11 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 		}
 		http.Error(w, "Forbidden", http.StatusForbidden)
 	}
+}
+
+func forwardedFromAnotherDevice(r *http.Request) bool {
+	client := r.Header.Get("X-Numa-Client-Ip")
+	return client != "" && !net.ParseIP(client).IsLoopback()
 }
 
 func localIP(r *http.Request) net.IP {
