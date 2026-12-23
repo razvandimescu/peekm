@@ -537,6 +537,38 @@ func TestLocalOnly_TrustedNetNeedsLocalAddrInside(t *testing.T) {
 	}
 }
 
+func TestLocalOnly_NumaProxyClient(t *testing.T) {
+	_, tailnet, _ := net.ParseCIDR("100.64.0.0/10")
+	oldNets := trustedNets
+	trustedNets = []*net.IPNet{tailnet}
+	defer func() { trustedNets = oldNets }()
+	handler := localOnly(func(w http.ResponseWriter, r *http.Request) {})
+
+	tests := []struct {
+		name, remote, client string
+		want                 int
+	}{
+		{"this machine", "127.0.0.1:50000", "127.0.0.1", http.StatusOK},
+		{"this machine over ipv6", "[::1]:50000", "::1", http.StatusOK},
+		{"lan device", "127.0.0.1:50000", "192.168.1.50", http.StatusForbidden},
+		{"tailnet-range device on an unknown interface", "127.0.0.1:50000", "100.101.1.2", http.StatusForbidden},
+		{"unreadable client address", "127.0.0.1:50000", "localhost", http.StatusForbidden},
+		{"direct lan device with a forged header", "192.168.1.50:50000", "127.0.0.1", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := withLocalAddr(httptest.NewRequest(http.MethodGet, "http://localhost/", nil), "127.0.0.1")
+			req.RemoteAddr = tt.remote
+			req.Header.Set("X-Numa-Client-Ip", tt.client)
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			if rec.Code != tt.want {
+				t.Errorf("remote %s, numa client %q: got %d, want %d", tt.remote, tt.client, rec.Code, tt.want)
+			}
+		})
+	}
+}
+
 // TestHandleOpen verifies the second-invocation handoff endpoint: it must
 // whitelist valid files inside $HOME and reject everything else.
 func TestHandleOpen(t *testing.T) {

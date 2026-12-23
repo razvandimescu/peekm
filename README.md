@@ -76,7 +76,7 @@ peekm -port 8080 .   # serve on port 8080
 | `-show-ignored` | `false` | List the excluded directories and exit |
 | `-version` | `false` | Show the version and exit |
 
-peekm accepts connections only from localhost. To accept other devices, add their network with `-trusted-cidr`. For example, `peekm -trusted-cidr 100.64.0.0/10 .` accepts the devices on your Tailscale tailnet. Add only networks that you trust. Any device in these networks can read the files that peekm serves. To connect with a hostname instead of an IP address, add the hostname with `-allow-host`.
+peekm accepts connections only from localhost. To accept other devices, add their network with `-trusted-cidr`. For example, `peekm -trusted-cidr 100.64.0.0/10 .` accepts the devices on your Tailscale tailnet. Add only networks that you trust. Any device in these networks can read the files that peekm serves. To connect with a hostname instead of an IP address, add the hostname with `-allow-host`. If a hostname goes through the [numa](https://github.com/razvandimescu/numa) proxy, version 0.22.0 or later, peekm accepts it only from this computer.
 
 ## Background Service
 
