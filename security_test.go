@@ -537,7 +537,7 @@ func TestLocalOnly_TrustedNetNeedsLocalAddrInside(t *testing.T) {
 	}
 }
 
-func TestLocalOnly_NumaProxyClient(t *testing.T) {
+func TestLocalOnly_ProxyClient(t *testing.T) {
 	_, tailnet, _ := net.ParseCIDR("100.64.0.0/10")
 	oldNets := trustedNets
 	trustedNets = []*net.IPNet{tailnet}
@@ -545,25 +545,38 @@ func TestLocalOnly_NumaProxyClient(t *testing.T) {
 	handler := localOnly(func(w http.ResponseWriter, r *http.Request) {})
 
 	tests := []struct {
-		name, remote, client string
+		name, remote, header string
+		values               []string
 		want                 int
 	}{
-		{"this machine", "127.0.0.1:50000", "127.0.0.1", http.StatusOK},
-		{"this machine over ipv6", "[::1]:50000", "::1", http.StatusOK},
-		{"lan device", "127.0.0.1:50000", "192.168.1.50", http.StatusForbidden},
-		{"tailnet-range device on an unknown interface", "127.0.0.1:50000", "100.101.1.2", http.StatusForbidden},
-		{"unreadable client address", "127.0.0.1:50000", "localhost", http.StatusForbidden},
-		{"direct lan device with a forged header", "192.168.1.50:50000", "127.0.0.1", http.StatusForbidden},
+		{"numa, this machine", "127.0.0.1:50000", "X-Numa-Client-Ip", []string{"127.0.0.1"}, http.StatusOK},
+		{"numa, this machine over ipv6", "[::1]:50000", "X-Numa-Client-Ip", []string{"::1"}, http.StatusOK},
+		{"numa, lan device", "127.0.0.1:50000", "X-Numa-Client-Ip", []string{"192.168.1.50"}, http.StatusForbidden},
+		{"numa, tailnet-range device on an unknown interface", "127.0.0.1:50000", "X-Numa-Client-Ip", []string{"100.101.1.2"}, http.StatusForbidden},
+		{"numa, unreadable client address", "127.0.0.1:50000", "X-Numa-Client-Ip", []string{"localhost"}, http.StatusForbidden},
+		{"direct lan device with a forged header", "192.168.1.50:50000", "X-Numa-Client-Ip", []string{"127.0.0.1"}, http.StatusForbidden},
+		{"x-real-ip, this machine", "127.0.0.1:50000", "X-Real-Ip", []string{"127.0.0.1"}, http.StatusOK},
+		{"x-real-ip, lan device", "127.0.0.1:50000", "X-Real-Ip", []string{"192.168.1.50"}, http.StatusForbidden},
+		{"x-forwarded-for, this machine through two proxies", "127.0.0.1:50000", "X-Forwarded-For", []string{"127.0.0.1, ::1"}, http.StatusOK},
+		{"x-forwarded-for, lan device", "127.0.0.1:50000", "X-Forwarded-For", []string{"192.168.1.50"}, http.StatusForbidden},
+		{"x-forwarded-for, lan device behind a forged entry", "127.0.0.1:50000", "X-Forwarded-For", []string{"127.0.0.1, 192.168.1.50"}, http.StatusForbidden},
+		{"x-forwarded-for, lan device in a second header line", "127.0.0.1:50000", "X-Forwarded-For", []string{"127.0.0.1", "192.168.1.50"}, http.StatusForbidden},
+		{"x-forwarded-for, empty", "127.0.0.1:50000", "X-Forwarded-For", []string{""}, http.StatusForbidden},
+		{"forwarded, this machine", "127.0.0.1:50000", "Forwarded", []string{"for=127.0.0.1;proto=http"}, http.StatusOK},
+		{"forwarded, this machine over ipv6 with a port", "127.0.0.1:50000", "Forwarded", []string{`proto=http; For="[::1]:50000"`}, http.StatusOK},
+		{"forwarded, lan device behind a forged entry", "127.0.0.1:50000", "Forwarded", []string{"for=127.0.0.1, for=192.168.1.50"}, http.StatusForbidden},
+		{"forwarded, hidden client", "127.0.0.1:50000", "Forwarded", []string{"for=unknown"}, http.StatusForbidden},
+		{"forwarded, no client", "127.0.0.1:50000", "Forwarded", []string{"proto=http"}, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := withLocalAddr(httptest.NewRequest(http.MethodGet, "http://localhost/", nil), "127.0.0.1")
 			req.RemoteAddr = tt.remote
-			req.Header.Set("X-Numa-Client-Ip", tt.client)
+			req.Header[tt.header] = tt.values
 			rec := httptest.NewRecorder()
 			handler(rec, req)
 			if rec.Code != tt.want {
-				t.Errorf("remote %s, numa client %q: got %d, want %d", tt.remote, tt.client, rec.Code, tt.want)
+				t.Errorf("remote %s, %s %q: got %d, want %d", tt.remote, tt.header, tt.values, rec.Code, tt.want)
 			}
 		})
 	}

@@ -769,8 +769,35 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func forwardedFromAnotherDevice(r *http.Request) bool {
-	client := r.Header.Get("X-Numa-Client-Ip")
-	return client != "" && !net.ParseIP(client).IsLoopback()
+	for _, name := range []string{"X-Numa-Client-Ip", "X-Real-Ip", "X-Forwarded-For", "Forwarded"} {
+		for _, value := range r.Header.Values(name) {
+			for _, client := range strings.Split(value, ",") {
+				if name == "Forwarded" {
+					client = forwardedFor(client)
+				}
+				if !net.ParseIP(strings.TrimSpace(client)).IsLoopback() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// forwardedFor returns the client address in one element of an RFC 7239 Forwarded header.
+func forwardedFor(element string) string {
+	for _, param := range strings.Split(element, ";") {
+		key, node, _ := strings.Cut(strings.TrimSpace(param), "=")
+		if !strings.EqualFold(key, "for") {
+			continue
+		}
+		node = strings.Trim(node, `"`)
+		if host, _, err := net.SplitHostPort(node); err == nil {
+			return host
+		}
+		return strings.Trim(node, "[]")
+	}
+	return ""
 }
 
 func localIP(r *http.Request) net.IP {
