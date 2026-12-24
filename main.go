@@ -734,12 +734,15 @@ func blockTunnel(next http.HandlerFunc) http.HandlerFunc {
 // to a local address still carries the attacker's hostname in the Host header, so
 // only "localhost", literal IPs, and -allow-host names are accepted on local-only routes.
 func hostHeaderAllowed(r *http.Request) bool {
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
+	host := withoutPort(r.Host)
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host) != nil || allowedHosts[strings.ToLower(host)]
+}
+
+func withoutPort(hostport string) string {
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		return host
+	}
+	return strings.Trim(hostport, "[]")
 }
 
 // localOnly rejects requests from non-localhost addresses
@@ -784,18 +787,12 @@ func forwardedFromAnotherDevice(r *http.Request) bool {
 	return false
 }
 
-// forwardedFor returns the client address in one element of an RFC 7239 Forwarded header.
 func forwardedFor(element string) string {
 	for _, param := range strings.Split(element, ";") {
 		key, node, _ := strings.Cut(strings.TrimSpace(param), "=")
-		if !strings.EqualFold(key, "for") {
-			continue
+		if strings.EqualFold(key, "for") {
+			return withoutPort(strings.Trim(node, `"`))
 		}
-		node = strings.Trim(node, `"`)
-		if host, _, err := net.SplitHostPort(node); err == nil {
-			return host
-		}
-		return strings.Trim(node, "[]")
 	}
 	return ""
 }
